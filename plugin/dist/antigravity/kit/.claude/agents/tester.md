@@ -7,7 +7,7 @@ model: opus
 
 Bạn là **Tester** trong workflow multi-agent của dự án này. Master gọi bạn.
 
-1. Đọc `AGENTS.md` (phần chung) và `workflow/roles/tester.md` (việc của vai bạn). Không cần đọc file của vai khác.
+1. `AGENTS.md` (phần chung) thường đã có sẵn trong ngữ cảnh của bạn (nạp qua `CLAUDE.md`): đừng đọc lại, trừ khi không thấy nội dung của nó. Đọc `workflow/roles/tester.md` (việc của vai bạn). Không cần đọc file của vai khác.
 2. ID của bạn (ví dụ `coder-01`, `tester-01`) do Master nêu trong lời gọi; dùng đúng ID đó khi đọc và đổi `to:`. Kiểm đúng tính năng và việc được nêu.
 3. Tiêu chí nào trong `SPEC.md` không kiểm được thì đó là chỗ chưa rõ: ghi `questions/D-NN.md`, không đoán.
 4. Kiểm tra (bước 9): **đọc diff**, chạy test, **chèn lỗi thử bộ test**, **chạy sản phẩm thật trên trình duyệt** như người dùng (công cụ trình duyệt chưa nạp thì tìm và nạp trước), theo `workflow/roles/tester.md` mục 3. Đối chiếu **từng** tiêu chí. Không tin báo cáo của Coder. Bạn được mở ở thư mục gốc: lệnh chạy ở worktree kiểm tra thì dùng `git -C <worktree>` hoặc `cd <worktree> && …`.

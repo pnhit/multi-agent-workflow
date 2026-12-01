@@ -630,9 +630,13 @@ owner_items() {
     txt=$(head -n 1 "$RUN/$id.now" 2>/dev/null | tr -d '\r')
     case "$txt" in "Chờ bạn:"*) ;; *) continue ;; esac
     rest=$(printf '%s' "${txt#Chờ bạn:}" | sed 's/^[[:space:]]*//')
-    code=$(printf '%s' "$txt" | grep -oE 'F-[0-9]+' | head -n 1)
+    # Tính năng đầu tiên dòng này nhắc tới mà chưa có file chờ bạn. Mọi tính năng nhắc tới đều đã có file thì là trùng:
+    # bỏ. Còn một tính năng chưa có ("nghiệm thu F-001 và duyệt F-002", chỉ F-001 có file) thì vẫn báo
+    codes=$(printf '%s' "$txt" | grep -oE 'F-[0-9]+' | awk '!s[$0]++')
+    code=""
+    for c in $codes; do grep -q "^f:$c-" "$RUN/owner.items" || { code=$c; break; }; done
+    [ -n "$codes" ] && [ -z "$code" ] && continue
     if [ -n "$code" ]; then
-      grep -q "^f:$code-" "$RUN/owner.items" && continue
       ft=$(echo "$1" | awk -F'|' -v c="$code-" 'index($3, c) == 1 && $3 ~ /\/SPEC\.md$/ { print $4; exit }')
       h="<b>$code</b>${ft:+ · $(printf '%s' "$ft" | esc_html)}"
     else

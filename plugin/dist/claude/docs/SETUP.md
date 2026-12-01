@@ -45,6 +45,7 @@ workflow/
   watch.sh                 theo dõi file, đánh thức agent, sinh STATUS.md
   monitor.js               trang theo dõi local
   notify.sh                gửi Telegram
+  sub.sh                   Master gọi khi gọi subagent: ghi agent đang chạy (.run/<ID>.sub) và lịch sử (.run/<ID>.hist)
   hooks/                   hook git chặn push thẳng lên nhánh chính (pre-push) và script cài (install.sh);
                            guard-root.cjs: hook (Claude Code; Gemini CLI, Antigravity qua plugin) chặn agent switch, checkout,
                            rebase, reset, stash, merge ở thư mục gốc (thư mục gốc là của bạn; agent làm trong worktree),

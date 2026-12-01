@@ -257,6 +257,8 @@ function state() {
     if (f.master) members.add(f.master);
     for (const it of f.items) {
       for (const x of [it.assignee, it.tester]) if (x) members.add(x);
+      // tính năng đã huỷ: không còn ai phải làm gì (watch.sh cũng coi như to: none)
+      if (f.status === 'cancelled') continue;
       if (it.to === 'owner') owner.push({ feature: f.id, featureTitle: f.title, ...it });
       else if (it.to && it.to !== 'none') {
         members.add(it.to);
@@ -266,10 +268,14 @@ function state() {
     f.members = [...members];
     for (const m of f.members) if (byId[m]) byId[m].features.push(f.id); else unknown.add(m);
   }
-  // Dòng "Chờ bạn" của Master nói về tính năng đã có file chờ chủ dự án (to: owner) là cùng một việc: không đếm hai lần
-  // (Master vẫn đứng chờ ở bàn, chỉ bỏ khỏi số "CHỜ BẠN" và banner). watch.sh cũng bỏ trùng như vậy khi báo Telegram
+  // Dòng "Chờ bạn" của Master chỉ nói về tính năng đã có file chờ chủ dự án (to: owner) là cùng một việc: không đếm hai
+  // lần (Master vẫn đứng chờ ở bàn, chỉ bỏ khỏi số "CHỜ BẠN" và banner). Dòng còn nhắc một tính năng chưa có file thì
+  // vẫn đếm. watch.sh cũng bỏ trùng như vậy khi báo Telegram
   const ownF = new Set(owner.map(o => o.feature));
-  for (const m of masters) if (m.waitOwner && (m.text.match(/F-\d+/g) || []).some(c => ownF.has(c))) m.dup = true;
+  for (const m of masters) {
+    const codes = m.text.match(/F-\d+/g) || [];
+    if (m.waitOwner && codes.length && codes.every(c => ownF.has(c))) m.dup = true;
+  }
   return {
     project: DEMO ? 'XEM THỬ (dữ liệu giả)' : path.basename(ROOT), now: new Date().toISOString(), demo: DEMO, v: PAGE_V,
     hasWorkflow: isDir(W), agents, features, owner, unknown: [...unknown], masters, watch: readWatch(),

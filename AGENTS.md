@@ -17,8 +17,8 @@ Người giao việc là **chủ repo**, trong phiên chat. Chỗ nào chưa rõ
 ## 2. Sửa xong phải làm
 
 1. `node plugin/build.mjs` để `plugin/dist/` khớp nguồn (`node plugin/build.mjs --check` chỉ kiểm).
-2. `node --test`: phải xanh hết. `plugin/test/watch.test.mjs` chạy `sh` và `git` thật trên repo tạm, mất khoảng một phút trên Windows.
-3. Đổi hành vi của `watch.sh`, `guard-root.cjs`, `pre-push`, `install.sh`, `kit.mjs` thì thêm hoặc sửa test trong `plugin/test/`. Sửa lỗi thì viết test tái hiện trước. Nên chèn lỗi thử vào code để chắc test bắt được, rồi trả lại.
+2. `node --test`: phải xanh hết, **không test nào bị bỏ qua**. `plugin/test/watch.test.mjs` chạy `sh` và `git` thật trên repo tạm (khoảng một phút trên Windows); `plugin/test/sh.mjs` tự tìm `sh.exe` cạnh `git.exe` khi PATH không có `sh` (PowerShell), không tìm được thì test báo lỗi. `plugin/test/monitor.test.mjs` chạy `monitor.js` trên dự án tạm và kiểm `/api/state`.
+3. Đổi hành vi của `watch.sh`, `notify.sh`, `sub.sh`, phần đọc trạng thái của `monitor.js`, `guard-root.cjs`, `pre-push`, `install.sh`, `kit.mjs` thì thêm hoặc sửa test trong `plugin/test/`. Sửa lỗi thì viết test tái hiện trước. Nên chèn lỗi thử vào code để chắc test bắt được, rồi trả lại.
 4. Đổi luật cho agent (`starter-kit/AGENTS.md`, `workflow/roles/*.md`) thì sửa luôn chỗ tài liệu nói về nó (`SETUP.md`, `HOW-IT-WORKS.md`), và chỗ `watch.sh --lint` kiểm được thì thêm kiểm tra: luật có hàng rào tự động thì agent mới khó bỏ sót.
 
 ## 3. Quy ước

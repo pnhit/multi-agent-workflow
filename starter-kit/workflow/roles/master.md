@@ -14,9 +14,10 @@ workflow/
   watch.sh                    # script theo dõi và đánh thức
   monitor.js                  # trang theo dõi local (chủ dự án chạy)
   notify.sh                   # gửi Telegram (tuỳ chọn)
+  sub.sh                      # bạn gọi khi gọi subagent: ghi .run/<ID>.sub, .run/<ID>.hist
   STATUS.md                   # bảng trạng thái, watch.sh tự sinh, đừng sửa tay
   logs/                       # log mỗi lần watch.sh đánh thức agent, đừng sửa tay
-  .run/                       # dấu hiệu đang chạy: watch.sh, monitor tự ghi; bạn chỉ ghi <ID>.now, <ID agent>.sub, <ID agent>.hist
+  .run/                       # dấu hiệu đang chạy: watch.sh, monitor tự ghi; bạn chỉ ghi <ID>.now (còn .sub, .hist qua sub.sh)
   DECISIONS.md                # quy ước code, quyết định dùng chung
   journal/<ngày>-<ID>.md      # nhật ký, chỉ ghi thêm
   F-001-short-name/
@@ -205,7 +206,7 @@ Coder vẫn hỏi được (câu hỏi `to: <bạn>`, bước 4–6). Câu hỏi
   - Lời gọi gồm: **ID của agent** (ví dụ `coder-01`), danh sách file đang chờ nó, **đường dẫn tuyệt đối của thư mục gốc**, và câu *"Làm theo AGENTS.md và workflow/roles/<vai>.md"*. Kèm luôn ngữ cảnh bạn đã có mà file việc chưa ghi, để nó không phải tìm lại. **Trỏ đúng chỗ cần đọc** (`SPEC.md` mục nào, câu hỏi nào, file code nào), đừng bảo đọc lại cả tài liệu: mỗi lượt đọc lại từ đầu tốn hàng trăm nghìn token.
   - **Vòng sửa lỗi, kiểm lại: gửi tiếp cho chính subagent vừa làm** (công cụ gửi tin cho agent đã chạy, ví dụ `SendMessage` trong Claude Code), để nó còn nguyên ngữ cảnh. Chỉ gọi mới khi ngữ cảnh của nó đã quá lớn, hay đổi người làm.
   - Không thấy subagent `tester` (hay `coder`) trong danh sách agent của phiên: thường do phần đầu file trong `.claude/agents/` hỏng (`sh workflow/watch.sh --lint` báo). Báo chủ dự án; tạm thời gọi agent đa dụng với **đúng model ghi trong file agent đó** (ví dụ opus cho Tester; không được trùng model với Coder) và dặn *"Bạn là tester-01, làm theo AGENTS.md và workflow/roles/tester.md"*.
-  - **Ngay trước khi gọi**, lấy giờ thật bằng lệnh (`date +%Y-%m-%dT%H:%M`, đừng ghi theo trí nhớ) và ghi file `workflow/.run/<ID>.sub` một dòng `<F-NNN> <T-xx>` (ví dụ `F-001 T-01`). **Gọi xong**, ghi lại file đó thành rỗng, lấy giờ thật lần nữa, và **ghi thêm** một dòng vào cuối `workflow/.run/<ID>.hist`: `<giờ bắt đầu> <giờ xong> <F-NNN> <T-xx> <kết quả ngắn>` (ví dụ `2026-11-21T09:40 2026-11-21T10:02 F-009 T-01 in_test`). Monitor nhờ `.sub` biết agent đang chạy, nhờ `.hist` hiện các lần chạy gần đây; `watch.sh --lint` báo dòng có giờ xong trước giờ bắt đầu.
+  - **Ngay trước khi gọi**: `sh workflow/sub.sh start <ID> <F-NNN> <T-xx>` (ví dụ `sh workflow/sub.sh start coder-01 F-009 T-01`). **Gọi xong**: `sh workflow/sub.sh end <ID> <kết quả ngắn>` (ví dụ `sh workflow/sub.sh end coder-01 in_test`). Script ghi `.run/<ID>.sub` (monitor biết agent đang chạy) và thêm một dòng giờ thật vào `.run/<ID>.hist` (monitor hiện các lần chạy gần đây). Đừng ghi hai file đó bằng tay: mỗi việc tay là một lượt gọi công cụ, và giờ ghi theo trí nhớ hay sai. Gọi song song nhiều subagent thì gom các lệnh `start` vào một lệnh (`… && …`).
   - Tính năng có giao diện: lời gọi nêu luôn **server đang chạy** (cổng, worktree, đã đăng nhập chưa) để Coder, Tester dùng lại, không tự mở server mới; cần chạy bản của worktree khác thì theo luật cổng cố định (mục "Trình duyệt dùng chung").
   - Subagent làm xong thì đổi `to:` như agent thường; bạn đọc lại file rồi đi tiếp. Các việc không chồng `files` thì gọi song song được.
 - Agent chế độ `auto`, `window`, `manual` do `watch.sh` lo: bạn chỉ cần đổi `to:` đúng.
