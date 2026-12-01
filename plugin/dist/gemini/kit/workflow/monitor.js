@@ -266,6 +266,10 @@ function state() {
     f.members = [...members];
     for (const m of f.members) if (byId[m]) byId[m].features.push(f.id); else unknown.add(m);
   }
+  // Dòng "Chờ bạn" của Master nói về tính năng đã có file chờ chủ dự án (to: owner) là cùng một việc: không đếm hai lần
+  // (Master vẫn đứng chờ ở bàn, chỉ bỏ khỏi số "CHỜ BẠN" và banner). watch.sh cũng bỏ trùng như vậy khi báo Telegram
+  const ownF = new Set(owner.map(o => o.feature));
+  for (const m of masters) if (m.waitOwner && (m.text.match(/F-\d+/g) || []).some(c => ownF.has(c))) m.dup = true;
   return {
     project: DEMO ? 'XEM THỬ (dữ liệu giả)' : path.basename(ROOT), now: new Date().toISOString(), demo: DEMO, v: PAGE_V,
     hasWorkflow: isDir(W), agents, features, owner, unknown: [...unknown], masters, watch: readWatch(),
@@ -479,7 +483,7 @@ const stVi=x=>ST[x]||x||'?';
 // Vì sao dãy bàn không có Tester: ghi theo làn của tính năng
 const LANE_NOTE={quick:'làn nhanh: Master tự kiểm, không có Tester'};
 // Nhãn trạng thái của tính năng / file: draft chỉ là "chờ bạn duyệt" khi to: owner; còn lại Master đang làm rõ
-const stOf=o=>o.merged&&o.status==='delivered'?'đã merge, chờ Master dọn':pushPending(o)?'chờ bạn cho push':o.status==='draft'&&o.to!=='owner'?'đang làm rõ':stVi(o.status);
+const stOf=o=>o.merged&&o.status==='delivered'?'đã merge, chờ Master dọn':o.status==='review'&&o.to==='owner'?'chờ bạn duyệt':pushPending(o)?'chờ bạn cho push':o.status==='draft'&&o.to!=='owner'?'đang làm rõ':stVi(o.status);
 // Tính năng bạn đã nghiệm thu ("đạt"), Master đang chờ bạn cho push. Quy trình chưa có trạng thái riêng cho bước này
 // nên SPEC vẫn là acceptance tới khi push xong; nhận ra qua đoạn .now của Master phụ trách nói về tính năng đó
 // (vd "…; F-021 chờ cho push")
@@ -1094,7 +1098,7 @@ function build(){
  // agent đổi khu (cây nước ↔ bàn) so với lần vẽ trước: ghi mốc để ẩn ở chỗ mới tới khi người đi bộ tới nơi
  if(PLAY&&(!WIDE||PLAY.ids.some(id=>busy.has(id)||!byId[id])))PLAY=null;
  if(MOTION_OK)S.agents.forEach(a=>{const q=PREV_PLACE.get(a.id),z=busy.has(a.id)?'desk':PLAY&&PLAY.ids.includes(a.id)?'play':'cooler';if(q&&q.zone!==z)ARRIVE.set(a.id,now)});
- const need=S.owner.length+(S.masters||[]).filter(m=>m.waitOwner).length;
+ const need=S.owner.length+(S.masters||[]).filter(m=>m.waitOwner&&!m.dup).length;
  const watch=(S.watch||{state:'never'}).state;
  // chỗ của từng agent ở lần vẽ này: để so với lần trước và cho đi bộ
  const place=new Map();
@@ -1637,14 +1641,14 @@ function render(){
  $('#proj').textContent='VĂN PHÒNG AGENT · '+S.project;
  {const d=S.features.filter(f=>f.status==='done').length,g=S.features.filter(f=>f.status==='delivered').length,c=S.features.filter(f=>f.status==='cancelled').length;$('#bFeat').textContent=(S.features.length-d-g-c)+' ĐANG LÀM · '+(g?g+' CHỜ MERGE · ':'')+d+' XONG'+(c?' · '+c+' HUỶ':'')}
  $('#bRun').textContent=S.agents.filter(a=>a.running).length+'/'+S.agents.length+' ĐANG CHẠY';
- {const mw=(S.masters||[]).filter(m=>m.waitOwner).length;$('#bNeed').textContent=(S.owner.length+mw)+' CHỜ BẠN'}
+ {const mw=(S.masters||[]).filter(m=>m.waitOwner&&!m.dup).length;$('#bNeed').textContent=(S.owner.length+mw)+' CHỜ BẠN'}
  {const w=S.watch||{state:'never'},bw=$('#bWatch');
   bw.textContent=w.state==='running'?'WATCH ✓':w.state==='dead'?'WATCH ĐÃ CHẾT':'WATCH TẮT';
   bw.className='badge'+(w.state==='dead'?' off':w.state==='running'?'':' warn');
   bw.title=w.state==='running'?'watch.sh đang chạy, quét lần cuối '+hm(w.at)+(w.tick?' (vòng quét '+w.tick+' giây)':''):'Chạy: sh workflow/watch.sh';
   // vòng quét chậm (máy bận, nhiều tính năng): vẫn chạy, chỉ phản hồi chậm hơn chu kỳ
   if(w.state==='running'&&w.slow){bw.textContent='WATCH CHẬM';bw.className='badge warn'}}
- {const n=S.owner.length+(S.masters||[]).filter(m=>m.waitOwner).length;document.title=(n?'('+n+') Chờ bạn · ':'')+'Văn phòng agent'}
+ {const n=S.owner.length+(S.masters||[]).filter(m=>m.waitOwner&&!m.dup).length;document.title=(n?'('+n+') Chờ bạn · ':'')+'Văn phòng agent'}
  const anom=S.anomalies||[],paused=S.agents.filter(a=>a.paused);
  $('#needBox').classList.toggle('on',S.owner.length>0||anom.length>0||paused.length>0);
  banner();
@@ -1695,7 +1699,7 @@ function banner(){
 const bp=(key,cls,txt)=>{const p=el('p',cls,txt);p.dataset.key='ban:'+key;return p};
 function bannerBuild(b){
  b.className='pix banner';
- const ms=S.masters||[],mw=ms.filter(m=>m.waitOwner),act=S.features.filter(f=>f.status!=='done'&&f.status!=='delivered'&&f.status!=='cancelled');
+ const ms=S.masters||[],mw=ms.filter(m=>m.waitOwner&&!m.dup),act=S.features.filter(f=>f.status!=='done'&&f.status!=='delivered'&&f.status!=='cancelled');
  const wl=watchLine(act.length>0||ms.length>0);
  const turns=[];act.forEach(f=>f.items.forEach(it=>{if(it.to&&it.to!=='none'&&it.to!=='owner')turns.push({f,it})}));
  const run=S.agents.filter(a=>a.running);

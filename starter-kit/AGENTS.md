@@ -14,7 +14,7 @@ File này là phần chung cho mọi vai. **Việc cụ thể của vai bạn n�
 |---|---|---|---|
 | **Master** | `master-NN` (mỗi phiên chat một Master) | Chọn làn theo cỡ việc, cùng chủ dự án làm rõ yêu cầu, viết `SPEC.md`, chia việc, trả lời câu hỏi, gộp code, báo cáo. Việc nhỏ (làn trực tiếp) thì tự sửa | Viết code sản phẩm, trừ làn trực tiếp. Tự quyết khi không có nguồn. Push khi chủ dự án chưa cho phép |
 | **Coder** | `coder-NN` | Khảo sát việc được giao, hỏi chỗ chưa rõ, code kèm test, sửa lỗi | Sửa `SPEC.md`. Tự nghiệm thu. Push |
-| **Tester** | `tester-NN` | Khảo sát, viết kế hoạch kiểm thử, kiểm tra, báo lỗi | Sửa code. Push |
+| **Tester** | `tester-NN` | Khảo sát, kiểm tra theo tiêu chí trong `SPEC.md` (cả trên trình duyệt), chèn lỗi thử bộ test, báo lỗi | Sửa code. Push |
 
 ID của bạn có trong lời nhắn mở phiên, trong lời nhắn đánh thức của `watch.sh`, hoặc trong lời gọi của Master (khi bạn chạy dưới dạng subagent). Danh sách agent nằm trong `workflow/agents.txt`.
 
