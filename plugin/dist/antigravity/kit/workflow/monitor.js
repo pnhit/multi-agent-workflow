@@ -501,6 +501,7 @@ const hashN=s=>{let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))>>>0;return h};
 
 /* ---------- vẽ: hình vector bo tròn, có viền và đổ bóng nhẹ ---------- */
 const OL='#2b1d16'; // viền
+const NOHIT=' pointer-events="none"'; // lớp phủ chỉ để tô màu, không nhận cú bấm
 const R=(x,y,w,h,c,ex)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+c+'"'+(ex||'')+'/>';
 const RR=(x,y,w,h,r,c,ex)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+r+'" fill="'+c+'"'+(ex||'')+'/>';
 const E=(cx,cy,rx,ry,c,ex)=>'<ellipse cx="'+cx+'" cy="'+cy+'" rx="'+rx+'" ry="'+ry+'" fill="'+c+'"'+(ex||'')+'/>';
@@ -1110,8 +1111,9 @@ function build(){
  s+=lounge(laneB-4,!WIDE);
  if(WIDE)s+=loungeWall(S.agents.filter(a=>a.running).length,need,done.length)+partition(LR,lanes.concat(laneB),H)
   +RR(L0+6,128,LW-20,RROWS*104-10,10,'#c96f5a',' fill-opacity=".18" stroke="#c96f5a" stroke-opacity=".5" stroke-width="1.5"')+playCorner(d0,laneB);
- if(DUSK)s+=R(VX,0,VW,H,'rgba(255,140,60,.08)');
- if(NIGHT)s+=R(VX,0,VW,H,'rgba(20,30,70,.18)')+GLOWS.map(([x,y])=>E(x,y,26,20,'url(#glow)')).join('')+E(22,laneB-52,30,26,'url(#glow)')+(WIDE?E(LW>=290?L0+165:L0+88,49,56,36,'url(#glow)'):'');
+ // Lớp phủ chiều tà, đêm (và watch.sh chết bên dưới) chỉ để tô màu: không nhận cú bấm, để vẫn bấm được đồ vật, người bên dưới
+ if(DUSK)s+=R(VX,0,VW,H,'rgba(255,140,60,.08)',NOHIT);
+ if(NIGHT)s+=R(VX,0,VW,H,'rgba(20,30,70,.18)',NOHIT)+GLOWS.map(([x,y])=>E(x,y,26,20,'url(#glow)',NOHIT)).join('')+E(22,laneB-52,30,26,'url(#glow)',NOHIT)+(WIDE?E(LW>=290?L0+165:L0+88,49,56,36,'url(#glow)',NOHIT):'');
  if(need)s+=bubble(323,6,'!'+need,'bad');
  // ---- bảng trắng: các tính năng đang làm, rồi các tính năng đã xong
  s+=T(436,26,8.5,'#3b2a20','CÁC TÍNH NĂNG');
@@ -1187,7 +1189,7 @@ function build(){
  PREV_PLACE.clear();place.forEach((p,id)=>PREV_PLACE.set(id,p));PLACES=place;
  ARRIVE.forEach((t,id)=>{if(now-t>WALK_MS+100)ARRIVE.delete(id)});
  // ---- watch.sh chết: tắt đèn
- if(watch==='dead')s+=R(VX,0,VW,H,'rgba(10,10,30,.38)')+'<g class="bub bob">'+'<rect x="219" y="62" width="94" height="16" rx="4" fill="#ffe6e3" stroke="'+OL+'" stroke-width="1.5"/>'+T(266,74,8.5,'#b23030','watch.sh đã dừng')+'</g>';
+ if(watch==='dead')s+=R(VX,0,VW,H,'rgba(10,10,30,.38)',NOHIT)+'<g class="bub bob" pointer-events="none">'+'<rect x="219" y="62" width="94" height="16" rx="4" fill="#ffe6e3" stroke="'+OL+'" stroke-width="1.5"/>'+T(266,74,8.5,'#b23030','watch.sh đã dừng')+'</g>';
  const vb=VX+' 0 '+VW+' '+H,svg=$('#office');svg.setAttribute('viewBox',vb);svg.innerHTML=s;
  const wk=$('#walk');wk.setAttribute('viewBox',vb);
  $('#pets').setAttribute('viewBox',vb);

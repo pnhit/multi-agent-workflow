@@ -38,6 +38,8 @@ Chủ repo bảo chép sang dự án nào thì:
 3. File "cần gộp tay" (`.claude/settings.json`, `CLAUDE.md`…) thì gộp đúng phần thay đổi. Dự án có thể dùng `.claude/settings.local.json`, `CLAUDE.local.md` thay cho file của team.
 4. Chạy `sh workflow/watch.sh --lint` ở dự án để chắc không hỏng gì.
 
+Thử `monitor.js` mới trên dữ liệu thật: **chép `workflow/` ra thư mục tạm** (repo git tạm) rồi chạy ở đó, hoặc dùng `--demo`. Chạy `monitor.js` ngay trong dự án, dù ở cổng khác, sẽ ghi đè `workflow/.run/monitor.port`, `monitor.pid`, `monitor.token` của monitor thật: `watch.sh` mất dấu monitor đang chạy và không mở lại được bản mới.
+
 Ở dự án thật, chỉ đụng vào phần của workflow. Không đọc, không sửa, không commit `.env` hay file khác của dự án. `WORKFLOW_IN_GIT=no` thì không commit gì trong `workflow/` vào repo của dự án.
 
 ## 5. Git
