@@ -474,7 +474,7 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 let S=null,openId=null;const OPEN=new Map();
 const MODE_NAME={auto:'chạy ngầm tự động',window:'tự mở cửa sổ',manual:'đánh thức tay',subagent:'subagent, Master tự gọi'};
 const MODE_WAIT={auto:'Có việc, chờ watch.sh đánh thức',window:'Có việc, chờ watch.sh mở cửa sổ',manual:'Có việc, cần mở phiên tay',subagent:'Có việc, chờ Master gọi'};
-const ST={draft:'chờ bạn duyệt',review:'đang khảo sát',reviewed:'đã khảo sát',in_dev:'đang làm',ready:'sẵn sàng làm',in_test:'đang kiểm tra',verified:'kiểm tra đạt',reopened:'phải sửa lại',acceptance:'chờ bạn nghiệm thu',delivered:'đã giao, chờ merge',done:'xong',open:'đang mở',answered:'đã trả lời',closed:'đã đóng',fixed:'đã sửa'};
+const ST={draft:'chờ bạn duyệt',review:'đang khảo sát',reviewed:'đã khảo sát',in_dev:'đang làm',ready:'sẵn sàng làm',in_test:'đang kiểm tra',verified:'kiểm tra đạt',reopened:'phải sửa lại',acceptance:'chờ bạn nghiệm thu',delivered:'đã giao, chờ merge',done:'xong',cancelled:'đã huỷ',open:'đang mở',answered:'đã trả lời',closed:'đã đóng',fixed:'đã sửa'};
 const stVi=x=>ST[x]||x||'?';
 // Vì sao dãy bàn không có Tester: ghi theo làn của tính năng
 const LANE_NOTE={quick:'làn nhanh: Master tự kiểm, không có Tester'};
@@ -1045,7 +1045,7 @@ function build(){
   PREV_STATUS.set(f.dir,f.status);
   f.items.forEach(it=>{if(it.kind!=='tasks')return;const q=PREV_ITEM.get(it.path);
    if(q&&q!==it.status)news(f.id+' '+it.id+' → '+stVi(it.status));
-   if(q&&!TFIN(q)&&TFIN(it.status)&&!FIN(f.status))celeb.push({f,it});PREV_ITEM.set(it.path,it.status)})});
+   if(q&&!TFIN(q)&&TFIN(it.status)&&!FIN(f.status)&&f.status!=='cancelled')celeb.push({f,it});PREV_ITEM.set(it.path,it.status)})});
  PARTY=PARTY.filter(p=>now-p.at<6000);
  // bảng tin: Master đổi dòng trạng thái, agent bắt đầu chạy hay xong lượt
  S.agents.forEach(a=>{const pn=PREV_NOW.get(a.id),pr=PREV_RUN.get(a.id);
@@ -1058,7 +1058,7 @@ function build(){
  for(let pass=0;pass<24;pass++){
   layout(vwMin);
   // tính năng đã xong rời văn phòng (chỉ còn trên bảng trắng); màu giữ theo thứ tự gốc
-  blocks=S.features.map((f,i)=>[f,i]).filter(([f])=>f.status!=='done'&&f.status!=='delivered').map(([f,i])=>{
+  blocks=S.features.map((f,i)=>[f,i]).filter(([f])=>f.status!=='done'&&f.status!=='delivered'&&f.status!=='cancelled').map(([f,i])=>{
    const ms=f.members.filter(m=>m===f.master);
    const others=f.members.filter(m=>m!==f.master).sort((a,b)=>{const ra=(byId[a]||{}).role||'',rb=(byId[b]||{}).role||'';return ra===rb?a.localeCompare(b):(ra==='coder'?-1:rb==='coder'?1:ra.localeCompare(rb))});
    const rows=Math.max(1,Math.ceil(others.length/PER_ROW)),cols=Math.max(1,Math.min(PER_ROW,others.length));
@@ -1089,7 +1089,7 @@ function build(){
  if(SCENE_PX>=MIN_PX&&H*SCENE_PX<sceneAvail()){laneB=Math.max(laneB,Math.floor((sceneAvail()/SCENE_PX-14)/4)*4);H=laneB+14}
  // phòng chờ còn chỗ (cột trái cao hơn mức cần) thì kê thêm hàng sofa, tối đa 3 hàng; chỗ trống còn lại do góc giải trí lấp
  if(WIDE)while(RROWS<3){const d2=q4(140+RROWS*104+86);if(d2+(LW>=290?112:192)>laneB)break;RROWS++;d0=d2;CAP=RROWS*PERR}
- const done=S.features.filter(f=>f.status==='done'),delivered=S.features.filter(f=>f.status==='delivered');
+ const done=S.features.filter(f=>f.status==='done'),delivered=S.features.filter(f=>f.status==='delivered'),cancelled=S.features.filter(f=>f.status==='cancelled');
  // agent đổi khu (cây nước ↔ bàn) so với lần vẽ trước: ghi mốc để ẩn ở chỗ mới tới khi người đi bộ tới nơi
  if(PLAY&&(!WIDE||PLAY.ids.some(id=>busy.has(id)||!byId[id])))PLAY=null;
  if(MOTION_OK)S.agents.forEach(a=>{const q=PREV_PLACE.get(a.id),z=busy.has(a.id)?'desk':PLAY&&PLAY.ids.includes(a.id)?'play':'cooler';if(q&&q.zone!==z)ARRIVE.set(a.id,now)});
@@ -1115,7 +1115,7 @@ function build(){
  if(need)s+=bubble(323,6,'!'+need,'bad');
  // ---- bảng trắng: các tính năng đang làm, rồi các tính năng đã xong
  s+=T(436,26,8.5,'#3b2a20','CÁC TÍNH NĂNG');
- const board=blocks.filter(b=>!b.direct).map(b=>({f:b.f,color:b.color})).concat(delivered.map(f=>({f,color:'#7f9cc2'})),done.slice().reverse().map(f=>({f,color:'#b9b0a3'})));
+ const board=blocks.filter(b=>!b.direct).map(b=>({f:b.f,color:b.color})).concat(delivered.map(f=>({f,color:'#7f9cc2'})),cancelled.slice().reverse().map(f=>({f,color:'#d9a9a0'})),done.slice().reverse().map(f=>({f,color:'#b9b0a3'})));
  board.slice(0,4).forEach((b,i)=>{const y=31+i*16.5;
   s+=clk('board',b.f.dir,R(368,y,136,16,'transparent')+RR(371,y+1,6,6,1.5,b.color)+T(381,y+7.5,7.5,'#3b2a20',cut(b.f.id+' '+b.f.title,Math.floor(122/(CW*7.5))),'start')+T(381,y+15,6.6,b.f.to==='owner'?'#b23030':'#6b5c4e',stOf(b.f),'start'),'Bấm để xem file của '+b.f.id)});
  if(board.length>4)s+=clk('board','',T(502,99,6.5,'#6b5c4e','+'+(board.length-4)+' nữa','end'),'Bấm để xem tất cả');
@@ -1633,7 +1633,7 @@ requestAnimationFrame(critLoop);
 /* ---------- các khu HTML ---------- */
 function render(){
  $('#proj').textContent='VĂN PHÒNG AGENT · '+S.project;
- {const d=S.features.filter(f=>f.status==='done').length,g=S.features.filter(f=>f.status==='delivered').length;$('#bFeat').textContent=(S.features.length-d-g)+' ĐANG LÀM · '+(g?g+' CHỜ MERGE · ':'')+d+' XONG'}
+ {const d=S.features.filter(f=>f.status==='done').length,g=S.features.filter(f=>f.status==='delivered').length,c=S.features.filter(f=>f.status==='cancelled').length;$('#bFeat').textContent=(S.features.length-d-g-c)+' ĐANG LÀM · '+(g?g+' CHỜ MERGE · ':'')+d+' XONG'+(c?' · '+c+' HUỶ':'')}
  $('#bRun').textContent=S.agents.filter(a=>a.running).length+'/'+S.agents.length+' ĐANG CHẠY';
  {const mw=(S.masters||[]).filter(m=>m.waitOwner).length;$('#bNeed').textContent=(S.owner.length+mw)+' CHỜ BẠN'}
  {const w=S.watch||{state:'never'},bw=$('#bWatch');
@@ -1693,7 +1693,7 @@ function banner(){
 const bp=(key,cls,txt)=>{const p=el('p',cls,txt);p.dataset.key='ban:'+key;return p};
 function bannerBuild(b){
  b.className='pix banner';
- const ms=S.masters||[],mw=ms.filter(m=>m.waitOwner),act=S.features.filter(f=>f.status!=='done'&&f.status!=='delivered');
+ const ms=S.masters||[],mw=ms.filter(m=>m.waitOwner),act=S.features.filter(f=>f.status!=='done'&&f.status!=='delivered'&&f.status!=='cancelled');
  const wl=watchLine(act.length>0||ms.length>0);
  const turns=[];act.forEach(f=>f.items.forEach(it=>{if(it.to&&it.to!=='none'&&it.to!=='owner')turns.push({f,it})}));
  const run=S.agents.filter(a=>a.running);
@@ -1724,7 +1724,7 @@ function masterDetail(d,a){
  if(m){d.append(el('p',m.waitOwner?'mwait':'mnow',m.text),
   el('p','muted',(m.waitOwner?(now-m.at<60e3?'⏱ Vừa tới lượt bạn':'⏱ Đã chờ bạn '+durLong(now-m.at)):'Cập nhật '+durLong(now-m.at)+(now-m.at<60e3?'':' trước'))+' (lúc '+hm(m.at)+')'+(m.merged?' · nhánh '+m.merged+' đã vào nhánh chính':'')))}
  else d.append(el('p','muted','Không ghi trạng thái: phiên đang rảnh, hay đã xong việc.'));
- const mine=S.features.filter(f=>f.master===a.id&&f.status!=='done'),doneN=S.features.filter(f=>f.master===a.id&&f.status==='done').length;
+ const mine=S.features.filter(f=>f.master===a.id&&f.status!=='done'&&f.status!=='cancelled'),doneN=S.features.filter(f=>f.master===a.id&&f.status==='done').length;
  d.append(el('h2',null,'Tính năng phụ trách ('+mine.length+' đang mở'+(doneN?', '+doneN+' đã xong':'')+')'));
  if(!mine.length)d.append(el('p','muted','Không có tính năng nào đang mở.'));
  mine.forEach(f=>{const box=el('div','mfeat');

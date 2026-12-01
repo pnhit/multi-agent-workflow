@@ -148,10 +148,15 @@ scan() {
       if (length(v) >= 2 && (v ~ /^".*"$/ || v ~ /^\047.*\047$/)) v = substr(v, 2, length(v) - 2)
       return v
     }
-    function out(   p) {
+    # SPEC.md đứng trước mọi file khác trong danh sách, nên lúc gặp việc, câu hỏi, lỗi đã biết trạng thái tính năng.
+    # Tính năng đã huỷ: các file trong nó coi như to: none (không đánh thức ai, không báo chờ)
+    function out(   p, d, t) {
       if (cur == "") return
       p = cur; if (index(p, pre) == 1) p = substr(p, length(pre) + 1)
-      print (to == "" ? "none" : to) "|" st "|" p "|" ti
+      d = p; sub(/\/.*/, "", d); t = (to == "" ? "none" : to)
+      if (p ~ /\/SPEC\.md$/) fst[d] = st
+      else if (fst[d] == "cancelled") t = "none"
+      print t "|" st "|" p "|" ti
     }
     FNR == 1 { out(); cur = FILENAME; to = st = ti = ""; c = 0; gt = gs = gi = 0; if ($0 !~ /^---/) nextfile }
     /^---/ { c++; if (c == 2) nextfile; next }
@@ -289,7 +294,7 @@ lint() {
     [ -f "$fd/SPEC.md" ] && { sst=$(fm "$fd/SPEC.md" status); fmaster=$(fm "$fd/SPEC.md" master); }
     # Tính năng đã xong: không còn gì để kiểm. Bỏ qua cả thư mục (phần lớn thư mục là tính năng cũ, mỗi file
     # mấy lệnh fm, làm mỗi vòng quét chậm thêm hàng chục giây trên Windows)
-    [ "$sst" = done ] && continue
+    case "$sst" in done|cancelled) continue ;; esac
     if [ -f "$fd/SPEC.md" ]; then
       # Tính năng đã giao: nhánh giao hàng đã merge thì Master đặt done và dọn
       if [ "$sst" = delivered ]; then
@@ -311,6 +316,16 @@ lint() {
       rel=${f#$W/}
       to=$(fm "$f" to); [ -n "$to" ] || to="none"
       st=$(fm "$f" status)
+      # Trạng thái phải nằm trong quy ước (master.md mục 1): trạng thái tự đặt thì monitor, watch.sh không hiểu
+      case "$rel" in
+        */SPEC.md) ok="draft review in_dev acceptance delivered done cancelled" ;;
+        */tasks/*) ok="review reviewed ready in_progress in_test reopened verified done" ;;
+        */questions/*) ok="open answered closed" ;;
+        *) ok="open fixed closed" ;;
+      esac
+      if [ -n "$st" ]; then
+        case " $ok " in *" $st "*) ;; *) echo "\`$rel\`: status: $st không có trong quy ước ($(echo $ok | sed 's/ /, /g'))" ;; esac
+      fi
       # Người được giao (assignee, tester, master) phải có trong agents.txt, kể cả khi chưa đến lượt họ:
       # bắt lỗi ngay lúc Master viết file việc, trước khi to: chuyển tới một ID không ai đánh thức được
       for k in assignee tester master; do

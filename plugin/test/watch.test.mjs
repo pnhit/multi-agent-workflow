@@ -93,6 +93,32 @@ test('watch.sh --lint: báo việc không ai cầm, to lệch, ID lạ, thiếu 
   } finally { p.clean(); }
 });
 
+test('tính năng đã huỷ: lint bỏ qua, không đánh thức ai; trạng thái ngoài quy ước thì lint báo', { skip: NO_SH }, () => {
+  const p = makeProject();
+  try {
+    // huỷ giữa chừng, việc còn to: coder-01 (Master quên đặt to: none): không báo "không ai cầm", không đánh thức
+    p.put('workflow/F-001-huy/SPEC.md', spec('F-001', 'cancelled', 'master-01') + '## Huỷ\n01/12: chủ dự án bảo dừng.\n');
+    p.put('workflow/F-001-huy/tasks/T-01.md', task('T-01', 'ready', 'coder-01', 'coder-01', 'tester-01'));
+    p.put('workflow/F-001-huy/tasks/T-02.md', task('T-02', 'in_progress', 'none', 'coder-01', 'tester-01'));
+    p.put('workflow/F-002-dang/SPEC.md', spec('F-002', 'in_dev', 'master-01'));
+    p.put('workflow/F-002-dang/tasks/T-01.md', task('T-01', 'ready', 'coder-01', 'coder-01', 'tester-01'));
+    p.put('workflow/F-003-la/SPEC.md', spec('F-003', 'paused', 'master-01'));
+    p.put('workflow/F-003-la/tasks/T-01.md', task('T-01', 'blocked', 'none', 'coder-01', 'tester-01'));
+    const { out } = lint(p.root);
+    assert.doesNotMatch(out, /F-001-huy/, out);
+    assert.match(out, /F-003-la\/SPEC\.md`: status: paused không có trong quy ước/);
+    assert.match(out, /F-003-la\/tasks\/T-01\.md`: status: blocked không có trong quy ước/);
+    assert.doesNotMatch(out, /F-002-dang/);
+    // một lượt quét: STATUS.md chỉ ghi việc của tính năng đang làm là chờ coder-01
+    const r = spawnSync('sh', ['workflow/watch.sh', '--once'], { cwd: p.root, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const status = fs.readFileSync(path.join(p.root, 'workflow', 'STATUS.md'), 'utf8');
+    const row = status.split('\n').find(l => l.startsWith('| coder-01 |'));
+    assert.match(row, /F-002-dang\/tasks\/T-01\.md/);
+    assert.doesNotMatch(row, /F-001-huy/);
+  } finally { p.clean(); }
+});
+
 test('watch.sh --lint: Tester cùng model với Coder (cả chuỗi depends_on); không biết model thì bỏ qua', { skip: NO_SH }, () => {
   const p = makeProject();
   try {

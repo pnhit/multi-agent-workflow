@@ -33,7 +33,7 @@ workflow/
 id: F-001
 title: …
 lane: full             # quick | full (mục 2)
-status: draft          # draft | review | in_dev | acceptance | delivered (đã push, chờ MR merge) | done
+status: draft          # draft | review | in_dev | acceptance | delivered (đã push, chờ MR merge) | done | cancelled (huỷ)
 delivery:              # nhánh giao hàng (ví dụ feat/vod-slug), ghi khi push; watch.sh dựa vào đây để biết MR đã merge chưa
 server:                # dev server đang chạy cho tính năng, ví dụ "4334 ../<dự án>-wt/F-001-integration"; xoá khi tắt
 to: owner
@@ -189,6 +189,12 @@ Coder vẫn hỏi được (câu hỏi `to: <bạn>`, bước 4–6). Câu hỏi
     - khi gọi subagent, không truyền tham số model làm nó trùng model với Coder (công cụ gọi agent của Claude Code cho chọn model từng lần gọi: để trống, dùng model trong file agent). `watch.sh --lint` báo việc có `tester:` cùng model với Coder.
 - **Trả lời câu hỏi:** chỉ khi **dẫn được nguồn**. Đổi phạm vi (thêm, bớt yêu cầu) thì luôn hỏi chủ dự án. Gom các câu cần chủ dự án lại, hỏi một lần, kèm phương án và đề xuất của bạn.
 - **Từ bước 10c trở đi** (nhánh tích hợp, báo cáo, giao hàng, dọn worktree, theo dõi MR, sửa sau giao hàng), cuối làn trực tiếp, và khi chủ dự án nhờ **review MR**: đọc `workflow/roles/master-delivery.md` **khi tới bước đó**, đừng đọc trước.
+- **Huỷ tính năng** (chỉ khi chủ dự án bảo dừng hẳn, không làm tiếp):
+  - ghi mục `## Huỷ` trong `SPEC.md`: ngày, lý do (lời chủ dự án), phần đã làm còn giữ ở đâu (nhánh, báo cáo);
+  - mọi việc, câu hỏi, lỗi còn mở của tính năng: đặt `to: none`. Subagent đang chạy cho tính năng thì chờ nó xong, ghi `.sub` rỗng, rồi mới huỷ;
+  - tắt server, dọn worktree theo `master-delivery.md`, "Dọn worktree". Nhánh có code đáng giữ thì hỏi chủ dự án trước khi `git branch -D`;
+  - đặt `SPEC.md` `status: cancelled`, `to: none`, và cập nhật `.now`. Monitor bỏ tính năng khỏi văn phòng (bảng tính năng ghi "đã huỷ"), `watch.sh` không đánh thức ai cho nó nữa. Đừng dùng trạng thái nào khác ngoài các trạng thái ở mục 1: `watch.sh --lint` báo trạng thái lạ;
+  - chủ dự án muốn làm lại thì mở tính năng mới, dẫn tới tính năng đã huỷ.
 - **Push** (sau giao hàng, hoặc khi chủ dự án yêu cầu): chỉ khi **chủ dự án cho phép đúng lần push đó trong phiên chat** (`AGENTS.md` mục 6).
   - Hỏi một câu nêu rõ nhánh và remote, kèm số commit sẽ lên: *"Push `feat/x` (2 commit) lên `origin`?"*. Chủ dự án chưa trả lời, hay trả lời không rõ, thì không push; báo lệnh để chủ dự án tự chạy: `git push -u origin <nhánh>`.
   - Được đồng ý: `git push -u origin <nhánh>`. Báo kết quả.
