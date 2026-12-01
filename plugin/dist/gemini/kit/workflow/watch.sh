@@ -161,16 +161,6 @@ scan() {
     END { out() }' "$@"
 }
 
-# Bản cũ của scan (3 lệnh fm mỗi file), giữ để so khi sửa scan
-scan_slow() {
-  for f in "$W"/F-*/SPEC.md "$W"/F-*/tasks/*.md "$W"/F-*/questions/*.md "$W"/F-*/bugs/*.md; do
-    [ -f "$f" ] || continue
-    to=$(fm "$f" to); st=$(fm "$f" status); ti=$(fm "$f" title)
-    [ -n "$to" ] || to="none"
-    echo "$to|$st|${f#$W/}|$ti"
-  done
-}
-
 # wake_count <id>: số lần agent được đánh thức trong 1 giờ qua (bỏ các mốc cũ hơn)
 wake_count() {
   f="$RUN/$1.wakes"

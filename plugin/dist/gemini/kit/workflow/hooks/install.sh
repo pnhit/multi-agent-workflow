@@ -63,8 +63,8 @@ if [ "$husky" = 1 ]; then
 else
   echo "Đã cài hook chặn push: $dst"
 fi
-base=$(sed -n 's/^BASE_BRANCH=//p' workflow/project.conf 2>/dev/null | tail -n 1 | tr -d '" ')
-delivery=$(sed -n 's/^DELIVERY=//p' workflow/project.conf 2>/dev/null | tail -n 1 | tr -d '" ')
+base=$(sed -n 's/^BASE_BRANCH=//p' workflow/project.conf 2>/dev/null | tail -n 1 | tr -d '\r" ')
+delivery=$(sed -n 's/^DELIVERY=//p' workflow/project.conf 2>/dev/null | tail -n 1 | tr -d '\r" ')
 if [ "$delivery" = mr ] && [ -n "$base" ]; then
   echo "Từ giờ không ai push thẳng được lên $base; push nhánh tính năng rồi mở MR/PR. Nhánh khác push bình thường."
 else

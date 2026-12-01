@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const GUARD = path.join(REPO, 'starter-kit', 'workflow', 'hooks', 'guard-root.cjs');
-const { parseInput, decide, denyOutput } = createRequire(import.meta.url)(GUARD);
+const { parseInput, decide, denyOutput, splitCommand } = createRequire(import.meta.url)(GUARD);
 
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
 
@@ -92,6 +92,31 @@ test('mọi nơi: chặn --no-verify, commit -n, push đè; WORKFLOW_ROOT_OK kh�
       assert.equal(d('git push -u origin feat/a'), null);
       assert.equal(d('git commit -am "fix -n flag"'), null);
     }
+  } finally { fs.rmSync(top, { recursive: true, force: true }); }
+});
+
+test('tách lệnh: bỏ qua ; | && trong ngoặc và thân heredoc, xét lệnh chạy qua shell khác', () => {
+  assert.deepEqual(splitCommand('git status && git log -1; ls | wc -l'), ['git status', 'git log -1', 'ls', 'wc -l']);
+  assert.deepEqual(splitCommand('git commit -m "fix; git reset --hard"'), ['git commit -m "fix; git reset --hard"']);
+  assert.deepEqual(splitCommand("git commit -m 'a && b'"), ["git commit -m 'a && b'"]);
+  assert.deepEqual(splitCommand('git commit -m "say \\"x; y\\""'), ['git commit -m "say \\"x; y\\""']);
+  assert.deepEqual(splitCommand("git commit -F - <<'EOF'\nbỏ --no-verify; git reset --hard\nEOF\ngit log -1"), ["git commit -F - <<'EOF'", 'git log -1']);
+  assert.deepEqual(splitCommand('cat <<EOF | git commit -F -\ngit stash\nEOF'), ['cat <<EOF', 'git commit -F -']);
+  // ngoặc lẻ: tách thô như cũ
+  assert.deepEqual(splitCommand("echo it's; git reset"), ["echo it's", 'git reset']);
+
+  const { top, root, wt } = makeProject();
+  try {
+    const d = command => decide({ command, cwd: root });
+    assert.equal(d('git commit -m "fix; git reset --hard"'), null);
+    assert.equal(d('git commit -m "bỏ cờ --no-verify ở script"'), null);
+    assert.equal(d("git commit -F - <<'EOF'\nkhông dùng git push --force hay --no-verify\nEOF"), null);
+    assert.match(d('git commit -m "x" && git reset --hard'), /git reset/);
+    assert.match(d("git commit -m 'x'; git stash"), /git stash/);
+    assert.match(d('bash -c "git status; git reset --hard"'), /git reset/);
+    assert.match(d('powershell -Command "git switch feat/a"'), /thư mục gốc/);
+    assert.match(d('sh -c "git commit --no-verify -m x"'), /no-verify/);
+    assert.equal(d(`bash -c "cd '${wt}' && git rebase main"`), null);
   } finally { fs.rmSync(top, { recursive: true, force: true }); }
 });
 

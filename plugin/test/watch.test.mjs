@@ -1,0 +1,197 @@
+// watch.sh --lint (các bất thường, dò MR đã merge) và hook pre-push, chạy thật bằng sh trên repo git tạm.
+// Cần sh (Git Bash trên Windows); không có thì bỏ qua.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const KIT = path.join(REPO, 'starter-kit');
+const NO_SH = spawnSync('sh', ['-c', 'exit 0']).status !== 0 && 'cần sh (Git Bash trên Windows)';
+
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false', ...args],
+  { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+
+// Dự án tạm có workflow/ (watch.sh, agents.txt, hooks/) và .claude/agents/ của bộ khởi đầu, một commit trên main.
+function makeProject({ delivery = 'merge', origin = false } = {}) {
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'watch-'));
+  const root = path.join(top, 'p');
+  fs.mkdirSync(path.join(root, 'workflow', 'hooks'), { recursive: true });
+  for (const f of ['watch.sh', 'agents.txt']) fs.copyFileSync(path.join(KIT, 'workflow', f), path.join(root, 'workflow', f));
+  for (const f of ['pre-push', 'install.sh']) fs.copyFileSync(path.join(KIT, 'workflow', 'hooks', f), path.join(root, 'workflow', 'hooks', f));
+  fs.writeFileSync(path.join(root, 'workflow', 'project.conf'), `BASE_BRANCH=main\nDELIVERY=${delivery}\nMR_PREFIX=feat/\nWORKFLOW_IN_GIT=no\n`);
+  fs.cpSync(path.join(KIT, '.claude', 'agents'), path.join(root, '.claude', 'agents'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.gitignore'), 'workflow/\n');
+  fs.writeFileSync(path.join(root, 'a.txt'), 'a\n');
+  git(root, 'init', '-q', '-b', 'main');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'init');
+  if (origin) {
+    const bare = path.join(top, 'origin.git');
+    git(top, 'init', '-q', '--bare', '-b', 'main', bare);
+    git(root, 'remote', 'add', 'origin', bare);
+    git(root, 'push', '-q', 'origin', 'main');
+  }
+  const put = (rel, text) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
+  const clean = () => fs.rmSync(top, { recursive: true, force: true });
+  return { top, root, put, clean };
+}
+
+// Tài liệu có phần đầu (frontmatter)
+const doc = (fm, body = '') => '---\n' + Object.entries(fm).map(([k, v]) => `${k}: ${v}`).join('\n') + '\n---\n' + body;
+const spec = (id, status, master, extra = {}) => doc({ id, title: 'x', lane: 'full', status, to: 'none', master, ...extra });
+const task = (id, status, to, assignee, tester, extra = {}) => doc({ id, title: 't', status, to, assignee, tester, depends_on: '[]', blocked_by: '[]', ...extra });
+
+function lint(root) {
+  const r = spawnSync('sh', ['workflow/watch.sh', '--lint'], { cwd: root, encoding: 'utf8' });
+  return { code: r.status, out: r.stdout + r.stderr };
+}
+
+test('watch.sh --lint: dự án không có gì bất thường thì mã 0', { skip: NO_SH }, () => {
+  const p = makeProject();
+  try {
+    p.put('workflow/F-001-a/SPEC.md', spec('F-001', 'in_dev', 'master-01'));
+    p.put('workflow/F-001-a/tasks/T-01.md', task('T-01', 'ready', 'coder-01', 'coder-01', 'tester-01'));
+    p.put('workflow/F-001-a/questions/D-01.md', doc({ id: 'D-01', title: 'q', from: 'coder-01', to: 'coder-01', status: 'answered', task: 'T-01' }, '## Trả lời\nCó.\nNguồn: SPEC.md mục 2\n'));
+    p.put('workflow/.run/master-01.now', 'Đang làm F-001\n');
+    p.put('workflow/.run/coder-01.hist', '2026-11-21T09:40 2026-11-21T10:02 F-001 T-01 in_test\n');
+    const r = lint(p.root);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /Không có gì bất thường/);
+  } finally { p.clean(); }
+});
+
+test('watch.sh --lint: báo việc không ai cầm, to lệch, ID lạ, thiếu Nguồn, ID dùng chung, .now, .hist, agent hỏng', { skip: NO_SH }, () => {
+  const p = makeProject();
+  try {
+    p.put('workflow/F-001-a/SPEC.md', spec('F-001', 'in_dev', 'master-01'));
+    p.put('workflow/F-001-a/tasks/T-01.md', task('T-01', 'ready', 'none', 'coder-01', 'tester-01'));
+    p.put('workflow/F-001-a/tasks/T-02.md', task('T-02', 'in_test', 'coder-01', 'coder-01', 'tester-01'));
+    p.put('workflow/F-001-a/tasks/T-03.md', task('T-03', 'review', 'none', 'coder-99', 'tester-01'));
+    p.put('workflow/F-001-a/tasks/T-04.md', task('T-04', 'in_progress', 'coder-02', 'coder-02', 'tester-02'));
+    p.put('workflow/F-001-a/questions/D-01.md', doc({ id: 'D-01', title: 'q', from: 'coder-01', to: 'coder-01', status: 'answered', task: 'T-01' }, '## Trả lời\nCó.\n'));
+    p.put('workflow/F-002-b/SPEC.md', spec('F-002', 'in_dev', 'master-02'));
+    p.put('workflow/F-002-b/tasks/T-01.md', task('T-01', 'ready', 'coder-02', 'coder-02', 'tester-02'));
+    p.put('workflow/.run/coder-01.now', 'Đang code\n');
+    p.put('workflow/.run/coder-01.hist', '2026-11-21T10:40 2026-11-21T10:02 F-001 T-01 in_test\n');
+    p.put('.claude/agents/hong.md', '---\nname: hong\ndescription: Tester: kiểm tra\nmodel: opus\n---\n');
+    const { code, out } = lint(p.root);
+    assert.equal(code, 1, out);
+    for (const re of [
+      /F-001-a\/tasks\/T-01\.md`: không ai cầm \(status: ready, to: none/,
+      /F-001-a\/tasks\/T-02\.md`: status: in_test nhưng to: coder-01 \(lẽ ra là tester-01\)/,
+      /F-001-a\/tasks\/T-03\.md`: assignee: coder-99 không có trong agents\.txt/,
+      /F-001-a\/questions\/D-01\.md`: câu trả lời chưa có dòng "Nguồn:"/,
+      /coder-02 đang có việc dở ở nhiều Master/,
+      /\.run\/coder-01\.now`: chỉ Master ghi \.now/,
+      /\.run\/coder-01\.hist`: dòng 1 có giờ xong/,
+      /\.claude\/agents\/hong\.md`: phần đầu file có/,
+    ]) assert.match(out, re);
+  } finally { p.clean(); }
+});
+
+test('watch.sh --lint: Tester cùng model với Coder (cả chuỗi depends_on); không biết model thì bỏ qua', { skip: NO_SH }, () => {
+  const p = makeProject();
+  try {
+    fs.appendFileSync(path.join(p.root, 'workflow', 'agents.txt'), [
+      'coder-04      coder   subagent  coder-pro',
+      'coder-05      coder   auto      env X=1 claude -p --permission-mode acceptEdits --model claude-sonnet-5-5',
+      'tester-05     tester  window    claude --model sonnet[1m]',
+      'tester-06     tester  window    agy --model <model> -i',
+      'tester-07     tester  auto      codex exec --sandbox workspace-write',
+      '',
+    ].join('\n'));
+    p.put('workflow/F-001-a/SPEC.md', spec('F-001', 'draft', 'master-01'));
+    const t = (id, a, te, deps = '[]') => p.put(`workflow/F-001-a/tasks/${id}.md`, task(id, 'review', 'none', a, te, { depends_on: deps }));
+    t('T-01', 'coder-01', 'tester-01');            // sonnet / opus: được
+    t('T-02', 'coder-04', 'tester-01');            // opus / opus: báo
+    t('T-03', 'coder-05', 'tester-05');            // claude-sonnet-5-5 / sonnet[1m]: cùng là sonnet, báo
+    t('T-04', 'coder-04', 'tester-06');            // Tester ghi model mẫu: bỏ qua
+    t('T-05', 'coder-04', 'master-01');            // Tester là Master: bỏ qua
+    t('T-06', 'coder-01', 'tester-01', '[T-05]');  // chuỗi có coder-04 (opus) / tester-01 (opus): báo
+    t('T-07', 'coder-01', 'tester-07', '[T-06]');  // codex mặc định: được
+    const { out } = lint(p.root);
+    const hits = out.split('\n').filter(l => /cùng model/.test(l));
+    assert.equal(hits.length, 3, out);
+    assert.match(out, /T-02\.md`: tester: tester-01 cùng model \(opus\) với Coder coder-04/);
+    assert.match(out, /T-03\.md`: tester: tester-05 cùng model \(sonnet\) với Coder coder-05/);
+    assert.match(out, /T-06\.md`: tester: tester-01 cùng model \(opus\) với Coder coder-04/);
+  } finally { p.clean(); }
+});
+
+test('watch.sh --lint: dò MR đã merge (merge commit, squash nhiều commit, chỉ còn nhánh xa), việc treo, .now cũ', { skip: NO_SH }, () => {
+  const p = makeProject({ delivery: 'mr', origin: true });
+  const r = p.root;
+  const commitOn = (branch, file, n) => {
+    git(r, 'switch', '-q', '-c', branch, 'main');
+    for (let i = 1; i <= n; i++) { fs.writeFileSync(path.join(r, file), `${branch} ${i}\n`); git(r, 'add', file); git(r, 'commit', '-q', '-m', `${branch} ${i}`); }
+    git(r, 'switch', '-q', 'main');
+  };
+  try {
+    commitOn('feat/merged', 'm.txt', 2);           // merge commit, nhánh xa không có (GitLab đã xoá), còn nhánh ở máy
+    git(r, 'merge', '-q', '--no-ff', '-m', 'Merge feat/merged', 'feat/merged');
+    commitOn('feat/squash', 's.txt', 3);           // squash từ 3 commit: git cherry không nhận ra, merge-tree nhận ra
+    git(r, 'merge', '-q', '--squash', 'feat/squash');
+    git(r, 'commit', '-q', '-m', 'feat/squash (squash)');
+    commitOn('feat/remote', 'r.txt', 1);           // chỉ còn nhánh xa: nhánh ở máy đã xoá
+    git(r, 'push', '-q', 'origin', 'feat/remote');
+    git(r, 'merge', '-q', '--no-ff', '-m', 'Merge feat/remote', 'feat/remote');
+    git(r, 'branch', '-q', '-D', 'feat/remote');
+    commitOn('feat/open', 'o.txt', 1);             // chưa merge
+    fs.writeFileSync(path.join(r, 'a.txt'), 'main sau\n'); git(r, 'commit', '-q', '-am', 'main tiếp');
+    git(r, 'push', '-q', 'origin', 'main');
+
+    const delivered = (dir, id, b) => p.put(`workflow/${dir}/SPEC.md`, spec(id, 'delivered', 'master-01', b ? { delivery: b } : {}));
+    delivered('F-010-a', 'F-010', 'feat/merged');
+    delivered('F-011-b', 'F-011', 'feat/squash');
+    delivered('F-012-c', 'F-012', 'feat/remote');
+    delivered('F-013-d', 'F-013', 'feat/open');
+    delivered('F-014-e', 'F-014', '');
+    p.put('workflow/F-015-f/SPEC.md', spec('F-015', 'in_dev', 'master-02') + '## Việc treo\n- chờ feat/merged: sửa tài liệu API\n- chờ feat/open: việc chưa tới lúc\n');
+    p.put('workflow/.run/master-02.now', 'Làn trực tiếp, nhánh feat/squash\n');
+    p.put('workflow/.run/master-03.now', 'Review MR !12, nhánh feat/open\n');
+
+    const { out } = lint(r);
+    assert.match(out, /F-010-a\/SPEC\.md`: feat\/merged đã merge vào main/);
+    assert.match(out, /F-011-b\/SPEC\.md`: feat\/squash đã merge vào main/);
+    assert.match(out, /F-012-c\/SPEC\.md`: feat\/remote đã merge vào main/);
+    assert.doesNotMatch(out, /F-013-d/);
+    assert.match(out, /F-014-e\/SPEC\.md`: delivered mà chưa có dòng delivery/);
+    assert.match(out, /F-015-f\/SPEC\.md`: việc treo tới lúc làm, feat\/merged đã vào main: chờ feat\/merged: sửa tài liệu API/);
+    assert.doesNotMatch(out, /việc chưa tới lúc/);
+    assert.match(out, /\.run\/master-02\.now`: nói về feat\/squash, nhánh này đã merge/);
+    assert.doesNotMatch(out, /master-03\.now/);
+  } finally { p.clean(); }
+});
+
+test('pre-push: DELIVERY=mr chặn push thẳng lên nhánh chính, cho qua nhánh khác; DELIVERY=merge không chặn', { skip: NO_SH }, () => {
+  const run = (root, refs) => spawnSync('sh', ['workflow/hooks/pre-push', 'origin', 'x'], { cwd: root, input: refs, encoding: 'utf8' });
+  const z = '0'.repeat(40), s = '1'.repeat(40);
+  const mr = makeProject({ delivery: 'mr' });
+  const merge = makeProject({ delivery: 'merge' });
+  try {
+    const hit = run(mr.root, `refs/heads/main ${s} refs/heads/main ${z}\n`);
+    assert.equal(hit.status, 1);
+    assert.match(hit.stderr, /không push thẳng lên 'main'/);
+    assert.equal(run(mr.root, `refs/heads/feat/a ${s} refs/heads/feat/a ${z}\n`).status, 0);
+    assert.equal(run(mr.root, `refs/heads/main ${s} refs/heads/feat/a ${z}\n`).status, 0);
+    assert.equal(run(merge.root, `refs/heads/main ${s} refs/heads/main ${z}\n`).status, 0);
+  } finally { mr.clean(); merge.clean(); }
+});
+
+test('install.sh + git push thật: hook cài vào .git/hooks, chặn push main lên origin khi DELIVERY=mr, nhánh khác lên được', { skip: NO_SH }, () => {
+  const p = makeProject({ delivery: 'mr', origin: true });
+  const r = p.root;
+  try {
+    assert.notEqual(spawnSync('sh', ['workflow/hooks/install.sh', '--check'], { cwd: r }).status, 0);
+    assert.equal(spawnSync('sh', ['workflow/hooks/install.sh'], { cwd: r, encoding: 'utf8' }).status, 0);
+    assert.equal(spawnSync('sh', ['workflow/hooks/install.sh', '--check'], { cwd: r }).status, 0);
+    fs.writeFileSync(path.join(r, 'a.txt'), 'b\n'); git(r, 'commit', '-q', '-am', 'b');
+    assert.throws(() => git(r, 'push', '-q', 'origin', 'main'), /không push thẳng lên 'main'/);
+    git(r, 'push', '-q', 'origin', 'main:feat/b');
+    assert.equal(git(r, 'ls-remote', 'origin', 'feat/b').length > 0, true);
+  } finally { p.clean(); }
+});

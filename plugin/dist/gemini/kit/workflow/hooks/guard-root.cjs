@@ -64,17 +64,66 @@ function parseInput(input) {
   return null;
 }
 
-// Tách lệnh thành từng đoạn theo && || ; | xuống dòng, theo dõi `cd` để biết thư mục của các đoạn sau.
-// Trả về các lệnh git: [{ sub, args, dir }].
+// Tách lệnh thành từng đoạn theo && || ; | xuống dòng. Các ký tự đó nằm trong '…' hay "…" (hay sau \) không tính,
+// và thân heredoc (<<EOF … EOF) bị bỏ qua: thông điệp commit "fix; git reset --hard" không phải lệnh git reset.
+// Ngoặc lẻ (ví dụ chữ it's không đặt trong ngoặc) thì không đoán được: tách thô như cũ, thà chặn nhầm còn hơn để lọt.
+function splitCommand(command) {
+  const out = [], pending = [];
+  let cur = '', q = null;
+  const push = () => {
+    const s = cur.trim(); cur = '';
+    if (!s) return;
+    out.push(s);
+    for (const m of s.matchAll(/<<-?\s*(['"]?)([A-Za-z_][\w-]*)\1/g)) pending.push(m[2]);
+  };
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (q) {
+      cur += c;
+      if (c === '\\' && q === '"' && i + 1 < command.length) cur += command[++i];
+      else if (c === q) q = null;
+      continue;
+    }
+    if (c === '\\' && i + 1 < command.length && command[i + 1] !== '\n') { cur += c + command[++i]; continue; }
+    if (c === "'" || c === '"') { q = c; cur += c; continue; }
+    const two = command.slice(i, i + 2);
+    if (c === '\n' || c === ';' || c === '|' || two === '&&') {
+      if (two === '&&' || two === '||') i++;
+      push();
+      // Thân heredoc: bỏ từng dòng tới dòng kết thúc của mỗi heredoc đang mở
+      if (c === '\n') {
+        while (pending.length && i < command.length) {
+          const end = command.indexOf('\n', i + 1);
+          const line = command.slice(i + 1, end < 0 ? command.length : end);
+          i = end < 0 ? command.length : end;
+          if (line.replace(/^\t+/, '').trim() === pending[0]) pending.shift();
+        }
+      }
+      continue;
+    }
+    cur += c;
+  }
+  if (q) return command.split(/&&|\|\||;|\||\n/).map(s => s.trim()).filter(Boolean);
+  push();
+  return out;
+}
+
+const SHELLS = /^(sh|bash|zsh|dash|pwsh|powershell|cmd)(\.exe)?$/i;
+
+// Các lệnh git trong một lệnh shell: [{ sub, args, dir }]. Theo dõi `cd` để biết thư mục của các đoạn sau; lệnh chạy
+// qua shell khác (bash -c "…", powershell -Command "…", cmd /c "…") thì xét cả phần bên trong.
 function gitSegments(command, sessionCwd) {
   const out = [];
   let cwd = sessionCwd;
-  for (const raw of command.split(/&&|\|\||;|\||\n/)) {
-    const seg = raw.trim();
-    if (!seg) continue;
+  for (const seg of splitCommand(command)) {
     const t = tokens(seg);
     // cd / Set-Location / Push-Location <thư mục>
     if (/^(cd|set-location|sl|push-location|pushd|chdir)$/i.test(t[0] || '') && t[1]) { cwd = path.resolve(cwd, toNative(t[1])); continue; }
+    const sh = t.findIndex(x => SHELLS.test(path.basename(x)));
+    if (sh >= 0) {
+      const ci = t.findIndex((x, k) => k > sh && /^(-c|-command|\/c)$/i.test(x));
+      if (ci > 0 && t[ci + 1]) { out.push(...gitSegments(t.slice(ci + 1).join(' '), cwd)); continue; }
+    }
     const gi = t.findIndex(x => x === 'git' || /[\\/]git(\.exe)?$/i.test(x));
     if (gi < 0) continue;
     // Bỏ các tuỳ chọn chung trước subcommand: -C <thư mục>, -c <k=v>, --git-dir=…, --no-pager…
@@ -171,5 +220,5 @@ function main() {
   process.exit(0);
 }
 
-module.exports = { parseInput, decide, denyOutput };
+module.exports = { parseInput, decide, denyOutput, splitCommand };
 if (require.main === module) main();
