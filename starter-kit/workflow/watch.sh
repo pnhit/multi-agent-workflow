@@ -262,6 +262,27 @@ merged_scan() {
   done
 }
 
+# agent_models: mỗi dòng "<ID> <model>" cho các agent không phải Master trong agents.txt, để lint so model của Tester
+# với Coder (hai bên không được cùng model). subagent: dòng model: trong .claude/agents/<cột cuối>.md; auto, window:
+# --model trong lệnh, không có thì "<công cụ>:mặc-định". Không biết được (manual, inherit, model để mẫu "<model>")
+# thì bỏ, không so. Chuẩn hoá để "opus", "claude-opus-5-5", "opus[1m]" là một.
+agent_models() {
+  grep -v '^[[:space:]]*#' "$AGENTS" | awk 'NF >= 4 && $2 != "master"' | while read -r id role mode rest; do
+    m=""
+    case "$mode" in
+      subagent) af="$ROOT/.claude/agents/${rest%% *}.md"; [ -f "$af" ] && m=$(fm "$af" model) ;;
+      auto|window)
+        m=$(printf '%s\n' "$rest" | awk '{ for (i = 1; i < NF; i++) if ($i == "--model" || $i == "-m") { print $(i + 1); exit }
+          for (i = 1; i <= NF; i++) if ($i ~ /^--model=/) { print substr($i, 9); exit } }')
+        [ -n "$m" ] || m=$(printf '%s\n' "$rest" | awk '{ for (i = 1; i <= NF; i++) if ($i != "env" && $i !~ /=/) { n = $i; sub(/.*\//, "", n); print n ":mặc-định"; exit } }') ;;
+    esac
+    case "$m" in ''|inherit|*'<'*) continue ;; esac
+    printf '%s %s\n' "$id" "$m"
+  done | awk '{ m = tolower($2); sub(/\[[^]]*\]$/, "", m)
+    if (match(m, /(opus|sonnet|haiku|fable)/)) m = substr(m, RSTART, RLENGTH)
+    print $1, m }'
+}
+
 # lint: in các trạng thái bất thường, mỗi dòng một chỗ (không in gì là ổn).
 # Cách chuyền lượt bằng to: hỏng nhất ở chỗ một việc không còn ai cầm; hàm này tìm những chỗ đó.
 lint() {
@@ -269,6 +290,8 @@ lint() {
   masters=" $(grep -v '^[[:space:]]*#' "$AGENTS" | awk '$2 == "master" {printf "%s ", $1}')"
   base=$BASE
   busy=""   # "<agent> <master> <tính năng>" của các việc đang chờ agent làm, để tìm ID dùng chung giữa các Master
+  models=$(agent_models)
+  model_of() { [ -n "$1" ] && printf '%s\n' "$models" | awk -v i="$1" '$1 == i { print $2; exit }'; }
   for fd in "$W"/F-*/; do
     [ -d "$fd" ] || continue
     fd=${fd%/}
@@ -305,6 +328,28 @@ lint() {
         [ -n "$v" ] || continue
         case "$ids" in *" $v "*) ;; *) echo "\`$rel\`: $k: $v không có trong agents.txt" ;; esac
       done
+      # Tester không được cùng model với Coder của việc, và của các việc nó nối tiếp (depends_on): Tester kiểm cả chuỗi.
+      # Kiểm cả lúc tính năng còn draft, để bắt ngay khi Master chia việc. Tester là Master thì không biết model: bỏ qua
+      case "$rel" in */tasks/*)
+        case "$st" in done|verified) ;; *)
+          tv=$(fm "$f" tester); tm=$(model_of "$tv")
+          if [ -n "$tm" ]; then
+            todo=$(basename "$f" .md); seen=" "; coders=" "
+            while :; do
+              set -- $todo; [ $# -gt 0 ] || break
+              t1=$1; shift; todo="$*"
+              case "$seen" in *" $t1 "*) continue ;; esac
+              seen="$seen$t1 "; tf="$fd/tasks/$t1.md"; [ -f "$tf" ] || continue
+              a=$(fm "$tf" assignee)
+              [ -n "$a" ] && case "$coders" in *" $a "*) ;; *) coders="$coders$a " ;; esac
+              todo="$todo $(fm "$tf" depends_on | tr -d '[],"\047')"
+            done
+            for a in $coders; do
+              [ "$(model_of "$a")" = "$tm" ] && echo "\`$rel\`: tester: $tv cùng model ($tm) với Coder $a. Tester không được cùng model với Coder: chọn Tester khác, hay nhờ chủ dự án thêm một agent khác model vào agents.txt"
+            done
+          fi ;;
+        esac ;;
+      esac
       case "$ids" in
         *" $to "*) ;;
         *) echo "\`$rel\`: to: $to không có trong agents.txt"; continue ;;
@@ -529,10 +574,10 @@ write_status() { # write_status <kết quả scan>
 LAST_LINT=0; LAST_LINT_SIG=""; LINT_EVERY=300
 lint_sig() {
   {
-    for f in "$W"/F-*/*.md "$W"/F-*/*/*.md "$RUN"/*.now "$RUN"/*.hist "$AGENTS" "$W/project.conf"; do
+    for f in "$W"/F-*/*.md "$W"/F-*/*/*.md "$RUN"/*.now "$RUN"/*.hist "$AGENTS" "$W/project.conf" "$ROOT"/.claude/agents/*.md; do
       [ -f "$f" ] && printf '%s\n' "$f"
     done
-    cat "$W"/F-*/*.md "$W"/F-*/*/*.md "$RUN"/*.now "$RUN"/*.hist "$AGENTS" "$W/project.conf" 2>/dev/null
+    cat "$W"/F-*/*.md "$W"/F-*/*/*.md "$RUN"/*.now "$RUN"/*.hist "$AGENTS" "$W/project.conf" "$ROOT"/.claude/agents/*.md 2>/dev/null
     git -C "$ROOT" for-each-ref --format='%(refname) %(objectname)' refs/heads refs/remotes/origin 2>/dev/null
   } | cksum
 }

@@ -46,8 +46,10 @@ tester-01     tester  subagent  tester
 tester-02     tester  subagent  tester
 tester-03     tester  subagent  tester
 
-# Tester nên khác model với Coder của việc (dễ mù cùng một chỗ): subagent coder dùng sonnet, tester dùng opus.
-# Việc giao cho coder-pro (opus) thì tốt nhất có một Tester chạy công cụ khác, như tester-09 bên dưới.
+# Tester KHÔNG được cùng model với Coder của việc (dễ mù cùng một chỗ): subagent coder dùng sonnet, tester dùng opus.
+# Việc giao cho coder-pro (opus) cần một Tester khác model: Tester chạy công cụ khác (như tester-09 bên dưới), hoặc
+# chép .claude/agents/tester.md thành tester-sonnet.md, đổi name: tester-sonnet, model: sonnet, rồi thêm dòng
+# "tester-04  tester  subagent  tester-sonnet". Không có Tester khác model thì Master không giao (watch.sh --lint báo).
 #
 # Ví dụ khác:
 # coder-04    coder   subagent  coder-pro          (việc khó, model mạnh hơn)

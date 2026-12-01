@@ -35,6 +35,7 @@ GEMINI.md                  Gemini CLI tự đọc: nạp sẵn AGENTS.md
 .gitattributes             giữ script .sh và hook xuống dòng LF
 .claude/
   settings.json            quyền cho Claude Code: cho chạy git và lệnh test thường gặp, chặn --force, --no-verify, chặn đọc .env;
+                           tự nén phiên khi tới 300 nghìn token (autoCompactWindow, đỡ tốn token ở phiên Master dài);
                            đăng ký hook chặn đổi nhánh ở thư mục gốc (workflow/hooks/guard-root.cjs)
   agents/                  subagent Coder, Tester mà Master tự gọi
 workflow/
@@ -76,7 +77,7 @@ sh workflow/hooks/install.sh
 **Dự án đã có `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.gitattributes` hay `.claude/settings.json` riêng:** đừng ghi đè.
 - `AGENTS.md`: đổi tên file của bộ khởi đầu thành `AGENTS-WORKFLOW.md`, rồi thêm vào cuối file cũ dòng `Đọc và làm theo AGENTS-WORKFLOW.md.` Trong `CLAUDE.md` và `GEMINI.md` của bộ khởi đầu, sửa `@AGENTS.md` thành `@AGENTS-WORKFLOW.md`.
 - `CLAUDE.md`, `GEMINI.md`, `.gitattributes`: chép nội dung của bộ khởi đầu vào cuối file cũ.
-- `.claude/settings.json`: gộp các dòng trong `allow` và `deny` vào file cũ.
+- `.claude/settings.json`: gộp các dòng trong `allow`, `deny`, khối `hooks` và dòng `autoCompactWindow` vào file cũ.
 
 ### Dự án của team: không đưa file workflow lên repo
 
@@ -94,7 +95,7 @@ Dùng khi repo là của team và bạn chỉ muốn thử workflow trên máy m
 ' >> .git/info/exclude
    ```
 2. **Team đã commit `CLAUDE.md`:** đừng sửa nó. Chép `CLAUDE.md` của bộ khởi đầu thành **`CLAUDE.local.md`**. Claude Code tự nạp `CLAUDE.local.md` ngay sau `CLAUDE.md`, kể cả cho subagent, và dòng `@AGENTS.md` trong đó vẫn có tác dụng.
-3. **Team đã commit `.claude/settings.json`:** đừng sửa nó. Gộp `allow`, `deny` và khối `hooks` (hook `guard-root.cjs`) của bộ khởi đầu vào **`.claude/settings.local.json`** (file cá nhân, thường đã bị ignore; nếu chưa thì thêm `/.claude/settings.local.json` vào `.git/info/exclude`). Hook của team và hook của workflow chạy cùng nhau, không đè nhau.
+3. **Team đã commit `.claude/settings.json`:** đừng sửa nó. Gộp `allow`, `deny`, khối `hooks` (hook `guard-root.cjs`) và dòng `autoCompactWindow` của bộ khởi đầu vào **`.claude/settings.local.json`** (file cá nhân, thường đã bị ignore; nếu chưa thì thêm `/.claude/settings.local.json` vào `.git/info/exclude`). Hook của team và hook của workflow chạy cùng nhau, không đè nhau.
 4. Không chép `.gitattributes` của bộ khởi đầu: file workflow không lên git nên không cần.
 5. Trong `workflow/project.conf`: `WORKFLOW_IN_GIT=no`, thường kèm `DELIVERY=mr` và `BASE_BRANCH` đúng nhánh của team.
 6. Chạy `sh workflow/hooks/install.sh` (tự xử lý husky như trên).
@@ -181,7 +182,7 @@ tester-01     tester  subagent  tester
 ```
 Với chế độ `subagent`, cột cuối là tên file trong `.claude/agents/`: `coder` (model nhanh), `coder-pro` (model mạnh, cho việc khó), `tester` (model mạnh, **khác model** với `coder`).
 
-**Tester nên khác model với Coder.** Hai model giống nhau dễ mù cùng một chỗ, nên subagent `tester` mặc định dùng `opus`, còn `coder` dùng `sonnet`. Tester giờ cũng là người đọc code, nên model mạnh có ích. Đổi lại thì việc kiểm tra tốn hạn mức hơn; muốn tiết kiệm thì sửa `model:` trong `.claude/agents/tester.md`. Việc giao cho `coder-pro` (cũng `opus`) thì tốt nhất có một Tester chạy công cụ khác (Codex, Gemini, Antigravity) ở chế độ `window` hoặc `auto`.
+**Tester không được cùng model với Coder.** Hai model giống nhau dễ mù cùng một chỗ, nên subagent `tester` mặc định dùng `opus`, còn `coder` dùng `sonnet`. Master không giao việc cho Tester cùng model với Coder của việc đó (kể cả làn nhanh, khi Master là người kiểm), và `watch.sh --lint` báo nếu có. Tester giờ cũng là người đọc code, nên model mạnh có ích. Đổi lại thì việc kiểm tra tốn hạn mức hơn; muốn tiết kiệm thì sửa `model:` trong `.claude/agents/tester.md`. Muốn dùng `coder-pro` (cũng `opus`) thì cần một Tester khác model: chạy công cụ khác (Codex, Gemini, Antigravity) ở chế độ `window` hoặc `auto`, hoặc chép `.claude/agents/tester.md` thành `tester-sonnet.md` (đổi `name:` và `model:`) rồi thêm một dòng `tester-NN tester subagent tester-sonnet`. Nếu không, Master sẽ dừng lại và nhờ bạn thêm.
 
 **Ví dụ có thêm công cụ khác:**
 ```
