@@ -148,7 +148,7 @@ Chạy `sh workflow/watch.sh` (tự mở kèm monitor; cần Node.js 18 trở l�
 - **Bấm vào một agent:** xem file đang chờ nó và log gần nhất. Bấm vào một Master: thêm dòng trạng thái của Master (đã chờ bạn bao lâu), các tính năng nó phụ trách (tiến độ từng việc, câu hỏi và lỗi còn mở, subagent đang chạy) và việc đang chờ bạn kèm câu cần nói.
 - **Chỉ đọc**, tự làm mới 3 giây một lần, chỉ mở trên máy bạn. Trang đọc đúng các file mà `watch.sh` đọc, và không cần cài thư viện nào.
 
-**Sau này:** chat với Master và bấm duyệt ngay trên trang (thiết kế trong `specs/phase-3.md`, bản phác trong `internal/mockups/`).
+**Sau này:** chat với Master và bấm duyệt ngay trên trang (ý tưởng ban đầu trong `archive/ag/specs/phase-3.md`, bản phác trong `archive/ag/internal/mockups/`).
 
 ## 7. Chia tài khoản: 2 tài khoản Claude và 1 tài khoản Antigravity
 

@@ -1,80 +1,48 @@
-# Hướng dẫn cho AI agent (giai đoạn tự khởi động)
+# Hướng dẫn cho AI sửa repo này
 
-> **File này chỉ dành cho AI đang xây công cụ `ag` trong repo này.** Muốn dùng workflow cho dự án khác thì chép `starter-kit/AGENTS.md`, không chép file này.
+Repo này **phát triển** workflow multi-agent: bộ khởi đầu chép vào dự án và plugin cho các công cụ AI. Đây không phải dự án *dùng* workflow: ở đây không có Master, Coder, Tester, không có `workflow/`, không có `to:`. Luật trong `starter-kit/AGENTS.md` và `starter-kit/workflow/roles/` là sản phẩm bạn đang sửa, không phải luật cho bạn.
 
-Repo này xây **lệnh `ag`** cho workflow multi-agent. Lệnh `ag` chưa có, nên tạm thời mọi agent làm theo quy trình bằng tay dưới đây. Khi Đợt 5 xong (T-001 … T-012 đều `done`, xem `specs/task-order.md`), chủ dự án chạy `ag init --existing` trên chính repo này, và file này được thay bằng bản thật (`internal/BUILD-GUIDE.md` mục 4).
+Người giao việc là **chủ repo**, trong phiên chat. Chỗ nào chưa rõ về hành vi (agent phải làm gì, định dạng file, luật mới) thì hỏi, đừng đoán.
 
-File này áp dụng cho **mọi AI** (Claude, Codex, Gemini, Cursor, Copilot…). Điều kiện tham gia: đọc/ghi được file và chạy được `git`, `node` (≥ 20).
+## 1. Repo có gì
 
-## 1. Đọc trước khi làm bất cứ việc gì
+| Chỗ | Là gì |
+|---|---|
+| `starter-kit/` | **Nguồn duy nhất** của mọi file chép vào dự án: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.claude/` (quyền, hook, subagent), `workflow/` (vai, `watch.sh`, `monitor.js`, `notify.sh`, hook git) |
+| `plugin/` | `scripts/kit.mjs` (cài, cập nhật, kiểm bản ở dự án), `commands/` (lệnh `/workflow:*`), `build.mjs`, `release.mjs`, `VERSION`, `test/` |
+| `plugin/dist/` | **Sinh ra** bởi `node plugin/build.mjs`, không sửa tay. Phải commit, vì marketplace của Claude Code đọc plugin thẳng từ repo |
+| `README.md`, `HOW-IT-WORKS.md`, `SETUP.md`, `EXAMPLE.md` | Tài liệu cho người dùng. `HOW-IT-WORKS.md` là bản thiết kế hiện hành. `build.mjs` chép ba file sau vào `plugin/dist/*/docs/` |
+| `archive/ag/` | Thiết kế cũ của lệnh `ag`, đã dừng. Chỉ để tham khảo, **không làm theo** |
 
-1. `internal/DESIGN.md`: thiết kế tổng thể. Mục 3 (nguyên tắc), mục 4 (vai trò và chuỗi hỏi), mục 9 (các quyết định đã chốt).
-2. `specs/phase-1.md`: **đặc tả đã duyệt. Luôn là bản đúng nhất.**
-3. File việc bạn được giao: `specs/tasks/T-NNN.md`.
+## 2. Sửa xong phải làm
 
-## 2. Bạn là ai
+1. `node plugin/build.mjs` để `plugin/dist/` khớp nguồn (`node plugin/build.mjs --check` chỉ kiểm).
+2. `node --test`: phải xanh hết. `plugin/test/watch.test.mjs` chạy `sh` và `git` thật trên repo tạm, mất khoảng một phút trên Windows.
+3. Đổi hành vi của `watch.sh`, `guard-root.cjs`, `pre-push`, `install.sh`, `kit.mjs` thì thêm hoặc sửa test trong `plugin/test/`. Sửa lỗi thì viết test tái hiện trước. Nên chèn lỗi thử vào code để chắc test bắt được, rồi trả lại.
+4. Đổi luật cho agent (`starter-kit/AGENTS.md`, `workflow/roles/*.md`) thì sửa luôn chỗ tài liệu nói về nó (`SETUP.md`, `HOW-IT-WORKS.md`), và chỗ `watch.sh --lint` kiểm được thì thêm kiểm tra: luật có hàng rào tự động thì agent mới khó bỏ sót.
 
-Chủ dự án cho bạn **ID, vai và việc** ngay trong lời nhắn mở phiên, ví dụ: *"ID: coder-01, vai Coder, việc T-001"*. Lời nhắn đó chính là sự duyệt của chủ dự án.
+## 3. Quy ước
 
-- **Không** tự nhận vai khác.
-- **Không** tự nhận thêm việc khác ngoài việc được giao.
-- Lời nhắn thiếu ID, vai hoặc việc: dừng lại và hỏi.
+- **Không thư viện ngoài.** Chỉ Node có sẵn (18 trở lên), POSIX `sh`, `awk`, `git`. Không `package.json`, không `npm install`.
+- **Script shell chạy được trên Git Bash (Windows), macOS, Linux.** Không dùng tuỳ chọn chỉ GNU có (`ls --time-style`, `sed -i` không đuôi, `grep -P`…). Tạo tiến trình trên Windows chậm: trong vòng lặp, gom việc vào một lệnh `awk` thay vì gọi nhiều lệnh nhỏ.
+- **Xuống dòng:** `*.sh` và hook git luôn LF (`.gitattributes`). File khác giữ nguyên kiểu xuống dòng đang có của file đó. Sửa bằng script thì đọc, đổi CRLF thành LF, sửa, rồi trả lại đúng kiểu cũ.
+- **Tài liệu và luật viết tiếng Việt,** câu ngắn, nói rõ ai làm gì. Luật cho agent phải nêu lý do ngắn gọn, để agent hiểu mà áp dụng cho trường hợp lạ.
+- `monitor.js` là một file duy nhất, không phụ thuộc gì, tự tải lại trang khi file đổi.
+- Luật cho agent là thứ mọi phiên đều nạp: thêm chữ là thêm token cho mọi lượt. Viết gọn; phần ít dùng thì để file riêng, chỉ đọc khi tới bước đó (như `master-setup.md`, `master-delivery.md`).
 
-| Vai | Được sửa | Không được |
-|---|---|---|
-| Master | `internal/DESIGN.md`, `AGENTS.md`, `specs/**`, `templates/**` (tài liệu) | Sửa code `src/`, `bin/`, `test/`. Tự quyết thay chủ dự án |
-| Coder | Đúng các file trong `files:` của việc được giao, **trên nhánh riêng** | Sửa đặc tả, `internal/DESIGN.md`, file việc của người khác. Thêm thư viện ngoài. Tự đánh dấu việc xong |
-| Tester | `test/e2e/**` và file trong `files:` của việc loại `test` | Sửa `src/`, đặc tả |
+## 4. Đưa bản mới sang dự án thật
 
-## 3. Quy trình (thay cho lệnh `ag` trong lúc chờ)
+Chủ repo bảo chép sang dự án nào thì:
+1. Kiểm các file sắp bị ghi đè có bị sửa tại chỗ ở dự án không (so với bản của commit trước trong repo này). Có thì báo chủ repo, đưa phần sửa đó về `starter-kit/` trước.
+2. `cd <dự án> && node <repo>/plugin/scripts/kit.mjs upgrade --dry-run`, xem danh sách, rồi chạy không có `--dry-run`. Bản cũ được lưu ở `workflow/.upgrade-backup/<giờ>`.
+3. File "cần gộp tay" (`.claude/settings.json`, `CLAUDE.md`…) thì gộp đúng phần thay đổi. Dự án có thể dùng `.claude/settings.local.json`, `CLAUDE.local.md` thay cho file của team.
+4. Chạy `sh workflow/watch.sh --lint` ở dự án để chắc không hỏng gì.
 
-Gọi `<repo>` là thư mục chứa file này, nhánh `main`.
+Ở dự án thật, chỉ đụng vào phần của workflow. Không đọc, không sửa, không commit `.env` hay file khác của dự án. `WORKFLOW_IN_GIT=no` thì không commit gì trong `workflow/` vào repo của dự án.
 
-**Nhận việc** (Coder):
-1. Kiểm tra việc có `status: approved` hoặc `reopened`, và mọi việc trong `depends_on` đều đã `done`. Không đúng thì dừng lại, báo chủ dự án.
-2. Tạo worktree riêng:
-   ```bash
-   git -C <repo> worktree add ../multi-agent-workflow-wt/<ID> -b agent/<ID>/<T-NNN>
-   ```
-   Nếu nhánh đã có (việc `reopened`, hoặc làm tiếp việc của người khác), bỏ `-b` và dùng tên nhánh cũ.
-3. Sửa frontmatter file việc **trong `<repo>`** (không phải trong worktree): `status: in_progress`, `claimed_by: <ID>`, `branch: agent/<ID>/<T-NNN>`.
-4. Mọi code viết trong worktree của bạn. Commit trên nhánh của bạn, mỗi thông điệp commit kết thúc bằng 2 dòng:
-   ```
-   Agent-Id: <ID>
-   Task: <T-NNN>
-   ```
+## 5. Git
 
-**Trạng thái** (`specs/**`) chỉ sửa trong `<repo>`, **không commit**. Master gom và commit các thay đổi này lên `main`.
-
-**Ghi nhật ký:** thêm dòng vào `specs/journal/<ngày>-<ID>.md` (dạng `HH:MM nội dung`). Chỉ ghi thêm, không sửa dòng cũ.
-
-**Khi dừng** (xong, hết giờ, hay bị gián đoạn): ghi vào mục "Ghi chú bàn giao" của file việc đủ 3 ý **Đã làm / Còn dở / Bước tiếp theo**, và cập nhật `handoff_at`. Không ghi đè bàn giao cũ, chỉ ghi thêm.
-
-**Giao kiểm tra:** chạy `node --test` trong worktree. Phải xanh hết, không còn thay đổi chưa commit. Sau đó đặt `status: in_test` và ghi bàn giao. **Coder không đặt `verified` hay `done`.**
-
-**Tester:** check out nhánh của việc trong worktree riêng của Tester, chạy lại test và đối chiếu từng tiêu chí `A-…`.
-- Đạt: `status: verified`, ghi bằng chứng (lệnh đã chạy và kết quả) vào bàn giao.
-- Không đạt: tạo `specs/bugs/B-NNN.md` theo mục 3.4 của đặc tả, rồi đặt `status: reopened`.
-
-**Master:** gộp nhánh vào `main` bằng `git merge --no-ff`, chạy lại `node --test`, rồi đặt `status: done`.
-
-## 4. Không tự quyết: hỏi theo cấp
-
-Ranh giới đã chốt (internal/DESIGN.md mục 9, dòng 6):
-- **Không cần hỏi:** chi tiết bên trong việc, không đổi hành vi hay giao diện (tên biến cục bộ, cách tách hàm, thứ tự code), theo đúng quy ước.
-- **Bắt buộc hỏi:** hành vi, giao diện, định dạng dữ liệu, API, thêm thư viện, đổi cấu trúc thư mục, và mọi chỗ đặc tả mơ hồ hoặc mâu thuẫn.
-
-Cách hỏi:
-1. Tạo `specs/questions/D-NNN.md` (số kế tiếp), frontmatter theo mục 3.4 của đặc tả, `to: master`.
-2. Đặt việc `status: blocked`, thêm `D-NNN` vào `blocked_by`, ghi bàn giao rồi dừng việc đó. **Không làm tiếp theo phỏng đoán.**
-
-Master chỉ trả lời khi dẫn được nguồn. Không có nguồn thì Master chuyển câu hỏi cho chủ dự án (`to: owner`).
-
-## 5. Cấm
-
-- `git commit --no-verify`, `git push --force`, viết lại lịch sử nhánh người khác.
-- **`git push` (mọi nhánh, mọi remote) khi chưa có chủ dự án xác nhận.** Muốn đẩy code lên remote thì tạo câu hỏi cho Master; chỉ chủ dự án quyết định và tự push.
-- Commit lên `main` (trừ Master).
-- Sửa file ngoài phạm vi vai và việc.
-- Thêm thư viện ngoài vào `package.json`.
-- Xoá hoặc sửa bàn giao, nhật ký, câu hỏi đã ghi của người khác.
+- **Commit khi chủ repo bảo. Push chỉ khi chủ repo bảo rõ việc push**: "commit" không có nghĩa là push.
+- Thông điệp commit tiếng Việt: dòng tiêu đề ngắn, dòng trống, rồi các ý đã đổi và vì sao, kèm cách đã kiểm.
+- Không `--no-verify`, không `--force`, không viết lại lịch sử đã push.
+- Phát hành: tăng `plugin/VERSION`, rồi `node plugin/release.mjs` (chỉ tạo tag ở máy, in lệnh push để chủ repo tự chạy).

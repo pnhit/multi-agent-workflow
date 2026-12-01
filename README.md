@@ -24,13 +24,15 @@ Thứ để chép vào dự án của bạn: **toàn bộ thư mục [starter-ki
 - thông báo Telegram một chiều;
 - chặn push thẳng lên nhánh chính (khi team gộp code qua MR) bằng hook git, với mọi người và mọi công cụ AI; Master chỉ push nhánh tính năng khi bạn bảo.
 
-**Đang xây:** chat với Master và bấm duyệt ngay trên trang monitor; bộ công cụ `ag` với hàng rào tự động đầy đủ. Bấm **Watch → Releases** trên GitHub để được báo.
+**Đang xây:** chat với Master và bấm duyệt ngay trên trang monitor; thêm hàng rào tự động cho các luật của agent. Bấm **Watch → Releases** trên GitHub để được báo.
 
 ## Repo này có gì
 
 | | Dành cho |
 |---|---|
 | `README.md`, `HOW-IT-WORKS.md`, `SETUP.md`, `EXAMPLE.md`, `starter-kit/` | **Người dùng** |
-| `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `specs/`, `templates/`, `internal/` | Người **xây công cụ**. Người dùng không cần đọc. Xem [internal/README.md](internal/README.md) |
+| `plugin/` | Plugin cho Claude Code, Gemini CLI, Antigravity: cài, cập nhật bộ khởi đầu. Xem [plugin/README.md](plugin/README.md) |
+| `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` | Luật cho AI **sửa repo này**. Người dùng không cần đọc |
+| `archive/ag/` | Thiết kế cũ của lệnh `ag`, đã dừng, chỉ để tham khảo. Xem [archive/ag/README.md](archive/ag/README.md) |
 
 **Lưu ý:** đừng chép `AGENTS.md` ở gốc repo này. Thứ để chép là nội dung thư mục `starter-kit/`.
