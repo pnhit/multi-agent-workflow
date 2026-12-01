@@ -221,3 +221,71 @@ test('install.sh + git push thật: hook cài vào .git/hooks, chặn push main 
     assert.equal(git(r, 'ls-remote', 'origin', 'feat/b').length > 0, true);
   } finally { p.clean(); }
 });
+
+test('notify.sh: NOTIFY_FILE ghi tin thay vì gửi; --html bị Telegram từ chối thì gửi lại dạng chữ thuần', { skip: NO_SH }, () => {
+  const p = makeProject();
+  try {
+    fs.copyFileSync(path.join(KIT, 'workflow', 'notify.sh'), path.join(p.root, 'workflow', 'notify.sh'));
+    const out = path.join(p.top, 'tin.txt');
+    const r1 = spawnSync('sh', ['workflow/notify.sh', '--html', '<b>p</b> · a &amp; b'], { cwd: p.root, encoding: 'utf8', env: { ...process.env, NOTIFY_FILE: out } });
+    assert.equal(r1.status, 0);
+    assert.equal(fs.readFileSync(out, 'utf8'), '--- html\n<b>p</b> · a &amp; b\n');
+    // curl giả: tin có parse_mode=HTML thì trả 400, không thì 200; ghi lại từng lần gọi
+    const bin = path.join(p.top, 'bin'), log = path.join(p.top, 'curl.log');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'curl'), '#!/bin/sh\nargs="$*"; body=$(cat)\nprintf \'%s\\n%s\\n\' "ARGS $args" "TEXT $body" >> "$FAKE_LOG"\ncase "$args" in *parse_mode=HTML*) printf 400 ;; *) printf 200 ;; esac\n', { mode: 0o755 });
+    p.put('workflow/.env', 'TELEGRAM_BOT_TOKEN=123:abc\nTELEGRAM_CHAT_ID=42\n');
+    const env = { ...process.env, PATH: bin + path.delimiter + process.env.PATH, FAKE_LOG: log };
+    const r2 = spawnSync('sh', ['workflow/notify.sh', '--html', '🔴 <b>p · CẦN BẠN</b>\n<b>F-001</b> · a &lt;b&gt; &amp; c'], { cwd: p.root, encoding: 'utf8', env });
+    assert.match(r2.stdout, /Đã gửi thông báo Telegram/, r2.stdout + r2.stderr);
+    const calls = fs.readFileSync(log, 'utf8').split('ARGS ').filter(Boolean);
+    assert.equal(calls.length, 2, fs.readFileSync(log, 'utf8'));
+    assert.match(calls[0], /parse_mode=HTML/);
+    assert.doesNotMatch(calls[1], /parse_mode=HTML/);
+    assert.match(calls[1], /TEXT 🔴 p · CẦN BẠN\nF-001 · a <b> & c/);
+  } finally { p.clean(); }
+});
+
+test('watch.sh: tin Telegram có tên dự án, chỉ báo việc mới, báo cả "Chờ bạn" trong .now, gộp lỗi vặt .hist', { skip: NO_SH }, () => {
+  const p = makeProject();
+  try {
+    fs.copyFileSync(path.join(KIT, 'workflow', 'notify.sh'), path.join(p.root, 'workflow', 'notify.sh'));
+    const out = path.join(p.top, 'tin.txt');
+    const once = () => {
+      const r = spawnSync('sh', ['workflow/watch.sh', '--once'], { cwd: p.root, encoding: 'utf8', env: { ...process.env, NOTIFY_FILE: out } });
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      return fs.existsSync(out) ? fs.readFileSync(out, 'utf8') : '';
+    };
+    p.put('workflow/F-001-a/SPEC.md', spec('F-001', 'acceptance', 'master-01', { to: 'owner', title: 'Trang <đăng nhập> & logo', server: '4334 ../p-wt/F-001-integration' }));
+    p.put('workflow/F-002-b/SPEC.md', spec('F-002', 'in_dev', 'master-02'));
+    p.put('workflow/F-002-b/questions/D-01.md', doc({ id: 'D-01', title: 'Chọn A hay B?', from: 'master-02', to: 'owner', status: 'open', task: 'T-01' }));
+    p.put('workflow/F-002-b/tasks/T-01.md', task('T-01', 'ready', 'none', 'coder-02', 'tester-02'));
+    p.put('workflow/F-003-c/SPEC.md', spec('F-003', 'draft', 'master-02', { title: 'Báo cáo tuần' }));
+    p.put('workflow/.run/master-01.now', 'Chờ bạn: nghiệm thu F-001\n');
+    p.put('workflow/.run/master-02.now', 'Chờ bạn: chốt phạm vi F-003\n');
+    p.put('workflow/.run/master-03.now', 'Chờ bạn: cho push nhánh fix/x\n');
+    p.put('workflow/.run/coder-01.hist', '2026-12-01T10:40 2026-12-01T10:02 F-002 T-01 in_test\n');
+
+    const t1 = once();
+    assert.match(t1, /🔴 <b>p · CẦN BẠN \(4\)<\/b>/, t1);
+    assert.match(t1, /<b>F-001<\/b> · Trang &lt;đăng nhập&gt; &amp; logo\n {3}Nghiệm thu: thử theo mục "Cách thử" ở 4334, ổn thì nói "đạt" với master-01/);
+    assert.match(t1, /<b>F-002<\/b> · x\n {3}Câu hỏi: Chọn A hay B\? \(trả lời trong phiên chat của master-02\)/);
+    assert.match(t1, /<b>F-003<\/b> · Báo cáo tuần\n {3}master-02: chốt phạm vi F-003/);
+    assert.match(t1, /<b>master-03<\/b>\n {3}master-03: cho push nhánh fix\/x/);
+    assert.doesNotMatch(t1, /master-01: nghiệm thu F-001/);       // trùng với SPEC đang chờ nghiệm thu: báo một lần
+    assert.match(t1, /⚠️ <b>p · BẤT THƯỜNG MỚI \(1\)<\/b>\n\n• F-002 T-01: không ai cầm/);
+    assert.match(t1, /\+ 1 dòng nhật ký \.hist ghi sai giờ/);
+    assert.doesNotMatch(t1, /workflow\/|`/);                      // không còn đường dẫn dài, dấu `
+
+    assert.equal(once(), t1);                                      // không có gì mới: không gửi lại
+
+    p.put('workflow/F-002-b/questions/D-02.md', doc({ id: 'D-02', title: 'Màu nút?', from: 'master-02', to: 'owner', status: 'open', task: 'T-01' }));
+    fs.appendFileSync(path.join(p.root, 'workflow', '.run', 'coder-01.hist'), '2026-12-01T11:40 2026-12-01T11:02 F-002 T-01 in_test\n');
+    const t3 = once().slice(t1.length);
+    assert.match(t3, /CẦN BẠN \(1\)/);
+    assert.match(t3, /Màu nút\?/);
+    assert.doesNotMatch(t3, /Chọn A hay B/);
+    assert.match(t3, /Tổng cộng 5 việc đang chờ bạn/);
+    assert.doesNotMatch(t3, /BẤT THƯỜNG/);                         // chỉ thêm dòng .hist: không gửi tin bất thường
+  } finally { p.clean(); }
+});

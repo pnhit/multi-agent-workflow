@@ -121,6 +121,22 @@ Lưu ý: hook chặn push thẳng lên `BASE_BRANCH` cho **mọi** lần push t�
    sh workflow/notify.sh "Thử thông báo"
    ```
 
+**Tin `watch.sh` gửi** có dòng đầu là biểu tượng, tên dự án và loại tin, rồi mỗi việc hai dòng ngắn:
+```
+🔴 cms-e2e · CẦN BẠN (2)
+
+F-039 · Phân quyền UI builder
+   Nghiệm thu: thử theo mục "Cách thử" ở 4345, ổn thì nói "đạt" với master-04
+
+F-037 · Navbar BE SG-30544
+   master-06: chốt 5 điểm làm rõ cho F-037
+```
+- 🔴 việc chờ bạn: tài liệu chờ duyệt, chờ nghiệm thu, câu hỏi, và dòng "Chờ bạn: …" Master ghi khi chờ bạn trong phiên chat;
+- ⚠️ bất thường mới (✅ ở đầu dòng: nhánh đã merge, việc treo tới lúc làm). Nhật ký `.hist` ghi sai giờ chỉ được đếm, và riêng chúng thì không có tin;
+- 🔔 có việc cho agent `manual` hay `window`; ⏸ agent bị tạm dừng vì có thể đang lặp; ❌ agent lỗi, chạy quá giờ.
+
+Mỗi việc chỉ báo **một lần**: tin chỉ gồm những gì mới so với lượt quét trước, không gửi lại cả danh sách. Muốn xem toàn bộ thì mở monitor hay `workflow/STATUS.md`.
+
 ## 3. Cài công cụ AI chạy bằng lệnh (tuỳ chọn)
 
 **Bỏ qua bước này** nếu bạn để Coder, Tester ở chế độ `subagent` (mặc định trong `agents.txt`).
@@ -263,7 +279,7 @@ sh workflow/watch.sh
   sh workflow/watch.sh --resume coder-03
   ```
 - **Giới hạn thời gian chạy** (`--timeout 60`, tính bằng phút): agent `auto` chạy quá lâu thì bị dừng và bạn được báo. Agent kết thúc với lỗi cũng được báo. Trên macOS cần cài `coreutils` để có lệnh `timeout`; không có thì bỏ qua giới hạn này.
-- **Kiểm tra bất thường** mỗi lần quét, kết quả ghi vào mục "Bất thường" của `STATUS.md` và trang monitor, báo Telegram khi danh sách thay đổi:
+- **Kiểm tra bất thường** mỗi lần quét, kết quả ghi vào mục "Bất thường" của `STATUS.md` và trang monitor, báo Telegram các dòng mới:
   - việc, câu hỏi, lỗi **không ai cầm** (`to: none` mà chưa xong, không còn câu hỏi nào đang mở);
   - `status` và `to` lệch nhau (ví dụ `in_test` mà `to:` là Coder);
   - `to:` trỏ tới ID không có trong `agents.txt`;
