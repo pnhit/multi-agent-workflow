@@ -89,7 +89,7 @@ Ngoài ra, khi `watch.sh` báo có việc chờ Master, bạn nói với Master 
 | 2 | Cấp 2 khảo sát, hỏi chỗ chưa rõ; Master giải quyết; không chắc thì hỏi tôi | Bước ② ③. Mỗi câu hỏi là một file `questions/D-NN.md`, chuyển qua lại bằng `to:` |
 | 3 | Rõ mới code; test lỗi thì Coder sửa; đạt thì báo Master, Master báo tôi; tôi quyết và push | Bước ④ ⑤ ⑥. Chỉ Master được push, và chỉ khi bạn bảo trong phiên chat. Coder, Tester không bao giờ push. Khi team gộp code qua MR (`DELIVERY=mr`), hook git `pre-push` chặn mọi người push thẳng lên nhánh chính, với mọi công cụ AI. Push nhánh khác thì dùng `git push` bình thường |
 | 4, 11 | Theo dõi mọi agent: trạng thái, việc đang làm | **Trang monitor local** (`sh workflow/watch.sh` mở kèm): văn phòng pixel, mỗi tính năng một dãy bàn (mục 6). Thêm `workflow/STATUS.md` dạng bảng |
-| 5, 12 | Thông báo qua Telegram, chỉ một chiều | `watch.sh` gọi `notify.sh` khi có việc chờ bạn hoặc chờ một agent đánh thức tay. Bot chỉ gửi, không nhận lệnh |
+| 5, 12 | Thông báo qua Telegram, chỉ một chiều | `watch.sh` gọi `notify.sh` khi có việc chờ bạn (kể cả khi Master ghi "Chờ bạn" trong phiên chat) hoặc chờ một agent đánh thức tay. Tin ngắn, có tên dự án, mỗi việc chỉ báo một lần. Bot chỉ gửi, không nhận lệnh |
 | 6 | Không tự quyết theo phán đoán | Mọi câu trả lời phải kèm **nguồn**. Không có nguồn thì chuyển `to: owner` |
 | 7 | Mỗi vai có skill riêng | Luật riêng cho từng vai trong `AGENTS.md`. Với Claude Code có thêm file vai trong `.claude/agents/`; skill dùng chung có thể đặt thêm trong `.claude/skills/` |
 | 8 | Lưu phiên, agent lỗi thì agent khác làm tiếp | Mọi trạng thái nằm trong file (`to:`, `status:`, bàn giao) và trong commit. Mỗi lần đánh thức là một phiên mới, đọc file là làm tiếp được |

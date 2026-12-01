@@ -45,6 +45,7 @@ workflow/
   watch.sh                 theo dõi file, đánh thức agent, sinh STATUS.md
   monitor.js               trang theo dõi local
   notify.sh                gửi Telegram
+  sub.sh                   Master gọi khi gọi subagent: ghi agent đang chạy (.run/<ID>.sub) và lịch sử (.run/<ID>.hist)
   hooks/                   hook git chặn push thẳng lên nhánh chính (pre-push) và script cài (install.sh);
                            guard-root.cjs: hook (Claude Code; Gemini CLI, Antigravity qua plugin) chặn agent switch, checkout,
                            rebase, reset, stash, merge ở thư mục gốc (thư mục gốc là của bạn; agent làm trong worktree),
@@ -120,6 +121,22 @@ Lưu ý: hook chặn push thẳng lên `BASE_BRANCH` cho **mọi** lần push t�
    ```bash
    sh workflow/notify.sh "Thử thông báo"
    ```
+
+**Tin `watch.sh` gửi** có dòng đầu là biểu tượng, tên dự án và loại tin, rồi mỗi việc hai dòng ngắn:
+```
+🔴 cms-e2e · CẦN BẠN (2)
+
+F-039 · Phân quyền UI builder
+   Nghiệm thu: thử theo mục "Cách thử" ở 4345, ổn thì nói "đạt" với master-04
+
+F-037 · Navbar BE SG-30544
+   master-06: chốt 5 điểm làm rõ cho F-037
+```
+- 🔴 việc chờ bạn: tài liệu chờ duyệt, chờ nghiệm thu, câu hỏi, và dòng "Chờ bạn: …" Master ghi khi chờ bạn trong phiên chat;
+- ⚠️ bất thường mới (✅ ở đầu dòng: nhánh đã merge, việc treo tới lúc làm). Nhật ký `.hist` ghi sai giờ chỉ được đếm, và riêng chúng thì không có tin;
+- 🔔 có việc cho agent `manual` hay `window`; ⏸ agent bị tạm dừng vì có thể đang lặp; ❌ agent lỗi, chạy quá giờ.
+
+Mỗi việc chỉ báo **một lần**: tin chỉ gồm những gì mới so với lượt quét trước, không gửi lại cả danh sách. Muốn xem toàn bộ thì mở monitor hay `workflow/STATUS.md`.
 
 ## 3. Cài công cụ AI chạy bằng lệnh (tuỳ chọn)
 
@@ -263,7 +280,7 @@ sh workflow/watch.sh
   sh workflow/watch.sh --resume coder-03
   ```
 - **Giới hạn thời gian chạy** (`--timeout 60`, tính bằng phút): agent `auto` chạy quá lâu thì bị dừng và bạn được báo. Agent kết thúc với lỗi cũng được báo. Trên macOS cần cài `coreutils` để có lệnh `timeout`; không có thì bỏ qua giới hạn này.
-- **Kiểm tra bất thường** mỗi lần quét, kết quả ghi vào mục "Bất thường" của `STATUS.md` và trang monitor, báo Telegram khi danh sách thay đổi:
+- **Kiểm tra bất thường** mỗi lần quét, kết quả ghi vào mục "Bất thường" của `STATUS.md` và trang monitor, báo Telegram các dòng mới:
   - việc, câu hỏi, lỗi **không ai cầm** (`to: none` mà chưa xong, không còn câu hỏi nào đang mở);
   - `status` và `to` lệch nhau (ví dụ `in_test` mà `to:` là Coder);
   - `to:` trỏ tới ID không có trong `agents.txt`;
@@ -337,6 +354,7 @@ Từ đây (làn đủ; làn nhanh bỏ bước duyệt và khảo sát):
 | Có việc mới cho agent `window` mà cửa sổ của nó đang mở | `watch.sh` báo. Bạn gõ vào cửa sổ đó: *"Xử lý việc đang chờ"* |
 | Báo cáo xong (`SPEC.md` có `to: owner`) | Báo cáo luôn có: nhánh, danh sách file đã đổi, lệnh xem diff, lệnh chạy test, cách thử. Bạn thử trên server **Master đã chạy sẵn từ worktree tích hợp** (địa chỉ ghi trong báo cáo); xem code thì mở thư mục worktree đó trong trình soạn thảo. Đó đúng là bản sẽ vào `main`, mỗi việc một commit. Rồi nói **"đạt"** hoặc chỉ ra chỗ chưa đạt. Không cần `git switch` ở thư mục dự án: thư mục đó để yên cho bạn và các phiên Master khác |
 | Master đã gộp code | Master hỏi có push không. Đồng ý thì Master push; hoặc **bạn tự push:** `git push origin main` (với `DELIVERY=mr` thì push nhánh `feat/…` rồi mở MR) |
+| Bạn bảo dừng hẳn một tính năng | Master ghi lý do vào mục `## Huỷ` của `SPEC.md`, dọn worktree, đặt `status: cancelled` (**đã huỷ**). Monitor bỏ tính năng khỏi văn phòng, `watch.sh` không đánh thức ai cho nó nữa |
 | Đã push nhánh MR (`DELIVERY=mr`) | Tính năng ở trạng thái **đã giao, chờ merge** (`delivered`). `watch.sh` tự `git fetch` mỗi 10 phút (`--fetch 10`) và dò nhánh đã merge, kể cả khi nhánh xa đã bị xoá hay MR gộp kiểu squash. Merge rồi thì monitor ghi "đã merge, chờ Master dọn" và **không tính** vào số việc chờ bạn; Master chuyển sang **xong** (`done`) và dọn worktree, nhánh |
 | Nhờ Master review MR | Master ghi kết quả vào `workflow/reviews/MR-<số>.md` (commit đã xem, từng điểm và trạng thái). Lần review sau chỉ xem phần mới từ commit đã ghi |
 

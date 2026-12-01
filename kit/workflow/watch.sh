@@ -96,9 +96,25 @@ say() { echo "[$(date '+%H:%M:%S')] $*"; }
 # running <id>: agent đang chạy thật (tiến trình ghi trong file .pid còn sống)
 running() { [ -f "$RUN/$1.pid" ] && kill -0 "$(cat "$RUN/$1.pid" 2>/dev/null)" 2>/dev/null; }
 
-notify() {
-  if [ -f "$W/notify.sh" ]; then sh "$W/notify.sh" "$1" >/dev/null 2>&1; fi
-  say "THÔNG BÁO: $1"
+# Tin Telegram (notify.sh --html): dòng đầu "<biểu tượng> <b>dự án · tiêu đề</b>", rồi nội dung. Telegram hiểu vài thẻ
+# HTML (<b>, <i>, <code>), nên chữ lấy từ file phải thoát & < > trước (esc_html), kẻo Telegram từ chối cả tin.
+PROJECT=$(basename "$ROOT")
+esc_html() { sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
+# notify_html <biểu tượng> <tiêu đề> [nội dung HTML, đã thoát]
+notify_html() {
+  msg="$1 <b>$(printf '%s · %s' "$PROJECT" "$2" | esc_html)</b>"
+  [ -n "${3:-}" ] && msg="$msg
+
+$3"
+  if [ -f "$W/notify.sh" ]; then sh "$W/notify.sh" --html "$msg" >/dev/null 2>&1; fi
+  say "THÔNG BÁO: $2"
+}
+# notify <biểu tượng> <tiêu đề> [nội dung chữ thường]: như notify_html, nội dung được thoát HTML
+notify() { notify_html "$1" "$2" "$(printf '%s' "${3:-}" | esc_html)"; }
+# short_files <danh sách file>: "F-041-x/tasks/T-01.md" thành "F-041 T-01", nối bằng dấu phẩy
+short_files() {
+  printf '%s\n' "$1" | sed -n 's#^\(F-[0-9]*\)[^/]*/SPEC\.md$#\1#p; s#^\(F-[0-9]*\)[^/]*/[a-z]*/\([^/]*\)\.md$#\1 \2#p' \
+    | awk 'NF { printf "%s%s", (n++ ? ", " : ""), $0 }'
 }
 
 # fm <file> <khoá>: đọc một khoá trong phần đầu file (giữa hai dòng ---).
@@ -148,10 +164,15 @@ scan() {
       if (length(v) >= 2 && (v ~ /^".*"$/ || v ~ /^\047.*\047$/)) v = substr(v, 2, length(v) - 2)
       return v
     }
-    function out(   p) {
+    # SPEC.md đứng trước mọi file khác trong danh sách, nên lúc gặp việc, câu hỏi, lỗi đã biết trạng thái tính năng.
+    # Tính năng đã huỷ: các file trong nó coi như to: none (không đánh thức ai, không báo chờ)
+    function out(   p, d, t) {
       if (cur == "") return
       p = cur; if (index(p, pre) == 1) p = substr(p, length(pre) + 1)
-      print (to == "" ? "none" : to) "|" st "|" p "|" ti
+      d = p; sub(/\/.*/, "", d); t = (to == "" ? "none" : to)
+      if (p ~ /\/SPEC\.md$/) fst[d] = st
+      else if (fst[d] == "cancelled") t = "none"
+      print t "|" st "|" p "|" ti
     }
     FNR == 1 { out(); cur = FILENAME; to = st = ti = ""; c = 0; gt = gs = gi = 0; if ($0 !~ /^---/) nextfile }
     /^---/ { c++; if (c == 2) nextfile; next }
@@ -289,7 +310,7 @@ lint() {
     [ -f "$fd/SPEC.md" ] && { sst=$(fm "$fd/SPEC.md" status); fmaster=$(fm "$fd/SPEC.md" master); }
     # Tính năng đã xong: không còn gì để kiểm. Bỏ qua cả thư mục (phần lớn thư mục là tính năng cũ, mỗi file
     # mấy lệnh fm, làm mỗi vòng quét chậm thêm hàng chục giây trên Windows)
-    [ "$sst" = done ] && continue
+    case "$sst" in done|cancelled) continue ;; esac
     if [ -f "$fd/SPEC.md" ]; then
       # Tính năng đã giao: nhánh giao hàng đã merge thì Master đặt done và dọn
       if [ "$sst" = delivered ]; then
@@ -311,6 +332,16 @@ lint() {
       rel=${f#$W/}
       to=$(fm "$f" to); [ -n "$to" ] || to="none"
       st=$(fm "$f" status)
+      # Trạng thái phải nằm trong quy ước (master.md mục 1): trạng thái tự đặt thì monitor, watch.sh không hiểu
+      case "$rel" in
+        */SPEC.md) ok="draft review in_dev acceptance delivered done cancelled" ;;
+        */tasks/*) ok="review reviewed ready in_progress in_test reopened verified done" ;;
+        */questions/*) ok="open answered closed" ;;
+        *) ok="open fixed closed" ;;
+      esac
+      if [ -n "$st" ]; then
+        case " $ok " in *" $st "*) ;; *) echo "\`$rel\`: status: $st không có trong quy ước ($(echo $ok | sed 's/ /, /g'))" ;; esac
+      fi
       # Người được giao (assignee, tester, master) phải có trong agents.txt, kể cả khi chưa đến lượt họ:
       # bắt lỗi ngay lúc Master viết file việc, trước khi to: chuyển tới một ID không ai đánh thức được
       for k in assignee tester master; do
@@ -476,7 +507,7 @@ EOF
   elif command -v x-terminal-emulator >/dev/null 2>&1; then
     x-terminal-emulator -e sh "$launcher" >/dev/null 2>&1 &
   else
-    notify "Không mở được cửa sổ cho $id: máy không có Windows Terminal, mintty, Terminal (macOS) hay x-terminal-emulator. Chạy tay: sh $launcher"
+    notify "❌" "Không mở được cửa sổ cho $id" "Máy không có Windows Terminal, mintty, Terminal (macOS) hay x-terminal-emulator. Chạy tay: sh $launcher"
     return
   fi
   say "Mở cửa sổ cho $id ($role)."
@@ -496,9 +527,9 @@ wake() { # wake <id> <vai> <lệnh> <danh sách file>
     echo "[kết thúc, mã $code]" >> "$log"
     if [ -n "$tcmd" ] && [ "$code" = 124 ]; then
       echo "[hết giờ: chạy quá $TIMEOUT phút nên bị dừng]" >> "$log"
-      notify "$id ($role) chạy quá $TIMEOUT phút nên bị dừng. Xem log ${log#$ROOT/}"
+      notify "❌" "$id chạy quá $TIMEOUT phút, đã bị dừng" "Vai $role. Xem log ${log#$ROOT/}"
     elif [ "$code" != 0 ]; then
-      notify "$id ($role) kết thúc với lỗi (mã $code). Xem log ${log#$ROOT/}"
+      notify "❌" "$id kết thúc với lỗi (mã $code)" "Vai $role. Xem log ${log#$ROOT/}"
     fi
   ) &
   echo $! > "$RUN/$id.pid"
@@ -572,6 +603,87 @@ lint_sig() {
   } | cksum
 }
 
+# owner_items <scan>: ghi $RUN/owner.items, mỗi việc đang chờ chủ dự án một dòng "<khoá>\t<dòng đầu>\t<dòng sau>" (HTML):
+#   - file có to: owner: tài liệu chờ duyệt, chờ nghiệm thu (kèm server đang chạy), câu hỏi;
+#   - dòng "Chờ bạn: …" trong .now của Master: Master chờ bạn trong phiên chat mà không có file nào. Dòng nói về tính
+#     năng đã có file chờ bạn thì bỏ, khỏi báo hai lần.
+owner_items() {
+  T=$(printf '\t')
+  echo "$1" | awk -F'|' '$1 == "owner"' | while IFS='|' read -r _ st p ti; do
+    d=${p%%/*}; code=$(printf '%s' "$d" | sed 's/^\(F-[0-9]*\).*/\1/')
+    ft=$(echo "$1" | awk -F'|' -v s="$d/SPEC.md" '$3 == s { print $4; exit }')
+    m=""; [ -f "$W/$d/SPEC.md" ] && m=$(fm "$W/$d/SPEC.md" master); m=${m:-Master}
+    case "$p" in
+      */SPEC.md)
+        if [ "$st" = acceptance ]; then
+          sv=$(fm "$W/$p" server | awk '{ print $1 }')
+          a="Nghiệm thu: thử theo mục \"Cách thử\"${sv:+ ở $sv}, ổn thì nói \"đạt\" với $m"
+        else
+          a="Duyệt tài liệu: đọc SPEC.md rồi nói \"duyệt\" với $m"
+        fi ;;
+      */questions/*) a="Câu hỏi: $ti (trả lời trong phiên chat của $m)" ;;
+      *) a="Cần bạn xem $(short_files "$p"): $ti" ;;
+    esac
+    printf 'f:%s:%s%s<b>%s</b> · %s%s%s\n' "$p" "$st" "$T" "$code" "$(printf '%s' "$ft" | esc_html)" "$T" "$(printf '%s' "$a" | esc_html)"
+  done > "$RUN/owner.items"
+  grep -v '^[[:space:]]*#' "$AGENTS" | awk '$2 == "master" { print $1 }' | while read -r id; do
+    txt=$(head -n 1 "$RUN/$id.now" 2>/dev/null | tr -d '\r')
+    case "$txt" in "Chờ bạn:"*) ;; *) continue ;; esac
+    rest=$(printf '%s' "${txt#Chờ bạn:}" | sed 's/^[[:space:]]*//')
+    # Tính năng đầu tiên dòng này nhắc tới mà chưa có file chờ bạn. Mọi tính năng nhắc tới đều đã có file thì là trùng:
+    # bỏ. Còn một tính năng chưa có ("nghiệm thu F-001 và duyệt F-002", chỉ F-001 có file) thì vẫn báo
+    codes=$(printf '%s' "$txt" | grep -oE 'F-[0-9]+' | awk '!s[$0]++')
+    code=""
+    for c in $codes; do grep -q "^f:$c-" "$RUN/owner.items" || { code=$c; break; }; done
+    [ -n "$codes" ] && [ -z "$code" ] && continue
+    if [ -n "$code" ]; then
+      ft=$(echo "$1" | awk -F'|' -v c="$code-" 'index($3, c) == 1 && $3 ~ /\/SPEC\.md$/ { print $4; exit }')
+      h="<b>$code</b>${ft:+ · $(printf '%s' "$ft" | esc_html)}"
+    else
+      h="<b>$id</b>"
+    fi
+    printf 'n:%s:%s%s%s%s%s\n' "$id" "$txt" "$T" "$h" "$T" "$(printf '%s: %s' "$id" "$rest" | esc_html)"
+  done >> "$RUN/owner.items"
+}
+
+# notify_owner <scan>: báo Telegram các việc MỚI chờ chủ dự án (chưa có ở lượt trước). Việc đã báo mà vẫn còn thì thôi;
+# việc đã xong rồi lại xuất hiện thì báo lại. Tối đa 6 việc một tin.
+notify_owner() {
+  owner_items "$1"
+  [ -f "$RUN/owner.seen" ] || : > "$RUN/owner.seen"
+  new=$(awk -F'\t' 'FILENAME == ARGV[1] { seen[$1] = 1; next } !($1 in seen)' "$RUN/owner.seen" "$RUN/owner.items")
+  cut -f1 "$RUN/owner.items" > "$RUN/owner.seen"
+  [ -n "$new" ] || return 0
+  n=$(printf '%s\n' "$new" | grep -c .); total=$(grep -c . "$RUN/owner.items")
+  body=$(printf '%s\n' "$new" | awk -F'\t' -v n="$n" 'NR <= 6 { printf "%s%s\n   %s\n", (NR > 1 ? "\n" : ""), $2, $3 } NR == 7 { printf "\n… và %d việc nữa\n", n - 6 }')
+  [ "$total" -gt "$n" ] && body="$body
+
+Tổng cộng $total việc đang chờ bạn (xem monitor)."
+  notify_html "🔴" "CẦN BẠN ($n)" "$body"
+}
+
+# notify_lint: báo Telegram các dòng bất thường MỚI (chưa có ở lượt trước), tối đa 6 dòng, đường dẫn rút gọn thành mã
+# (F-041 T-01). Dòng nhật ký .hist ghi sai giờ là việc dọn dẹp: chỉ đếm, và riêng chúng thì không gửi tin.
+# Dòng báo nhánh đã merge, việc treo tới lúc làm có dấu ✅: việc cần làm, không phải lỗi.
+notify_lint() {
+  [ -f "$RUN/lint.seen" ] || : > "$RUN/lint.seen"
+  [ -f "$RUN/lint.txt" ] || : > "$RUN/lint.txt"
+  new=$(awk 'FILENAME == ARGV[1] { seen[$0] = 1; next } !($0 in seen)' "$RUN/lint.seen" "$RUN/lint.txt")
+  cp "$RUN/lint.txt" "$RUN/lint.seen"
+  [ -n "$new" ] || return 0
+  minor=$(printf '%s\n' "$new" | grep -c '^`\.run/[^`]*\.hist`')
+  main=$(printf '%s\n' "$new" | grep -v '^`\.run/[^`]*\.hist`')
+  [ -n "$main" ] || return 0
+  n=$(printf '%s\n' "$main" | grep -c .)
+  body=$(printf '%s\n' "$main" | sed 's#`\(F-[0-9]*\)[^/`]*/SPEC\.md`#\1#g; s#`\(F-[0-9]*\)[^/`]*/[a-z]*/\([^/`]*\)\.md`#\1 \2#g; s#`##g' \
+    | esc_html | awk -v n="$n" 'NR <= 6 { print ((/đã merge|tới lúc làm/) ? "✅ " : "• ") $0 } NR == 7 { print "… và " (n - 6) " dòng nữa" }')
+  [ "$minor" -gt 0 ] && body="$body
++ $minor dòng nhật ký .hist ghi sai giờ (dọn dẹp, xem monitor)"
+  notify_html "⚠️" "BẤT THƯỜNG MỚI ($n)" "$body
+
+Nói với Master: \"Xử lý việc đang chờ\"."
+}
+
 tick() {
   data=$(scan)
   beat
@@ -589,7 +701,7 @@ tick() {
       new=$(echo "$files" | while read -r f; do grep -qxF "$f" "$RUN/$id.list" 2>/dev/null || echo "$f"; done)
       if [ -n "$new" ]; then
         echo "$files" > "$RUN/$id.list"; job_of "$files" > "$RUN/$id.job"
-        notify "Có việc mới cho $id ($role), cửa sổ của nó đang mở: gõ vào đó \"Xử lý việc đang chờ\". File mới: $(echo $new)"
+        notify "🔔" "Có việc mới cho $id" "Cửa sổ của $id ($role) đang mở: gõ vào đó \"Xử lý việc đang chờ\". Việc mới: $(short_files "$new")"
       fi
       continue
     fi
@@ -600,7 +712,7 @@ tick() {
       [ -f "$RUN/$id.paused" ] && continue
       if [ "$MAXWAKES" -gt 0 ] && [ "$(wake_count "$id")" -ge "$MAXWAKES" ]; then
         date '+%d/%m %H:%M' > "$RUN/$id.paused"
-        notify "Tạm dừng $id ($role): đã đánh thức $MAXWAKES lần trong 1 giờ mà vẫn còn việc chờ nó, có thể đang lặp. Xem log trong workflow/logs/ và các file: $(echo $files). Xong thì chạy: sh workflow/watch.sh --resume $id"
+        notify "⏸" "Tạm dừng $id" "Đã đánh thức $id ($role) $MAXWAKES lần trong 1 giờ mà vẫn còn việc chờ nó, có thể đang lặp. Việc: $(short_files "$files"). Xem log trong workflow/logs/. Xong thì chạy: sh workflow/watch.sh --resume $id"
         continue
       fi
       date +%s >> "$RUN/$id.wakes"
@@ -613,21 +725,11 @@ tick() {
       *)
         make_prompt "$id" "$role" "$files" > "$RUN/$id.prompt"
         if to_clipboard < "$RUN/$id.prompt"; then where="đã chép vào clipboard, mở công cụ rồi dán"; else where="không chép được vào clipboard (ứng dụng khác đang giữ hoặc máy đang khoá), lời nhắn ở workflow/.run/$id.prompt"; fi
-        notify "Có việc cho $id ($role): $(echo $files). Lời nhắn $where." ;;
+        notify "🔔" "Có việc cho $id ($role)" "Việc: $(short_files "$files"). Lời nhắn $where." ;;
     esac
   done
-  # Việc chờ chủ dự án
-  ofiles=$(echo "$data" | awk -F'|' '$1=="owner" {print $3}')
-  if [ -n "$ofiles" ]; then
-    s=$(sig_of "$ofiles")
-    if [ ! -f "$RUN/owner.sig" ] || [ "$s" != "$(cat "$RUN/owner.sig")" ]; then
-      echo "$s" > "$RUN/owner.sig"
-      notify "Cần bạn:
-$(owner_lines "$(echo "$data" | awk -F'|' '$1=="owner"')" | tr -d '`')"
-    fi
-  else
-    rm -f "$RUN/owner.sig"
-  fi
+  # Việc chờ chủ dự án (file to: owner, dòng "Chờ bạn:" trong .now của Master): chỉ báo việc mới
+  notify_owner "$data"
   beat
   # Nhánh đã merge và trạng thái bất thường: hai bước nặng nhất (nhiều lệnh git, fm). Chỉ chạy lại khi file trao đổi,
   # dòng .now hay nhánh git có thay đổi, hoặc đã quá LINT_EVERY giây (lint có kiểm "chờ quá STALE giờ", theo đồng hồ)
@@ -642,16 +744,7 @@ $(owner_lines "$(echo "$data" | awk -F'|' '$1=="owner"')" | tr -d '`')"
     lint > "$RUN/lint.tmp" && mv "$RUN/lint.tmp" "$RUN/lint.txt"
     beat
   fi
-  if [ -s "$RUN/lint.txt" ]; then
-    s=$(cksum < "$RUN/lint.txt" | awk '{print $1}')
-    if [ ! -f "$RUN/lint.sig" ] || [ "$s" != "$(cat "$RUN/lint.sig")" ]; then
-      echo "$s" > "$RUN/lint.sig"
-      notify "Bất thường trong workflow (xem STATUS.md hoặc monitor; nói với Master \"Xử lý việc đang chờ\"):
-$(sed 's/^/- /' "$RUN/lint.txt" | tr -d '`')"
-    fi
-  else
-    rm -f "$RUN/lint.sig"
-  fi
+  notify_lint
   write_status "$data"
 }
 
