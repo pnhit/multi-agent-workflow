@@ -27,7 +27,7 @@ Không có plugin vẫn chạy tay được: `node <plugin>/scripts/kit.mjs init
 
 Hook chặn (`starter-kit/workflow/hooks/guard-root.cjs`) là một file cho mọi công cụ: tự nhận đầu vào của Claude, Gemini hay Antigravity. Nó không làm gì ở dự án chưa có `workflow/project.conf`.
 
-**Antigravity, phần chưa kiểm trên công cụ thật** (dựng theo tài liệu, chưa chạy thử): hook chạy với thư mục làm việc là thư mục plugin nên lệnh hook dùng đường dẫn tương đối (`node ./kit/…`); skill không có tham số chính thức, nên phần gõ sau tên lệnh (ví dụ `/workflow-master master-02`) được skill đọc như tham số.
+**Antigravity, đã thử trên công cụ thật (01/12/2026)**, plugin cài ở `<dự án>/.agents/plugins/workflow`: Antigravity tìm thấy plugin, hook chặn `git switch` ở thư mục gốc và `--no-verify` kèm đủ lý do, lệnh hợp lệ chạy bình thường. Hook chạy với thư mục làm việc là thư mục plugin nên lệnh hook dùng đường dẫn tương đối (`node ./kit/…`). Khi cho qua, hook **không in gì**: Antigravity coi JSON thiếu `decision` (kể cả `{}`) là chặn. Hook đầu phiên đưa được `WORKFLOW_PLUGIN_DIR` vào ngữ cảnh, skill `/workflow-status` chạy đúng. Trên Windows, Antigravity chạy lệnh bằng PowerShell, thường không có `sh` trong PATH: agent phải tự tìm `sh.exe` của Git để chạy `sh workflow/watch.sh …`. Thêm `C:\Program Files\Git\bin` vào PATH thì đỡ việc này. Chưa thử: phần gõ sau tên skill (ví dụ `/workflow-master master-02`) được đọc như tham số.
 
 ## Cài
 

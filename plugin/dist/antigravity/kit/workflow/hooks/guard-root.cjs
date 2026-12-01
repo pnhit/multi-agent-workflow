@@ -50,7 +50,8 @@ function parseInput(input) {
     const cmd = [a.CommandLine, a.commandLine, a.command].find(x => typeof x === 'string' && x) || '';
     if (!cmd) return null;
     const ws = Array.isArray(input.workspacePaths) && input.workspacePaths[0];
-    const cwd = [a.Cwd, a.cwd].find(x => typeof x === 'string' && x) || ws || process.cwd();
+    // Thư mục chạy lệnh: tham số Cwd của lệnh, rồi cwd (thư mục làm việc của agent), rồi thư mục workspace đầu tiên
+    const cwd = [a.Cwd, a.cwd, input.cwd].find(x => typeof x === 'string' && x) || ws || process.cwd();
     return { tool: 'antigravity', command: cmd, cwd: path.resolve(toNative(cwd)) };
   }
   const ti = input.tool_input || {};
@@ -215,8 +216,9 @@ function main() {
   let reason = null;
   try { reason = decide(req); } catch { reason = null; }
   if (reason) process.stdout.write(JSON.stringify(denyOutput(req.tool, reason)));
-  // Antigravity đòi hook luôn in JSON; {} là không quyết gì, để luồng duyệt thường của công cụ chạy tiếp.
-  else if (req.tool === 'antigravity') process.stdout.write('{}');
+  // Cho qua thì không in gì, với mọi công cụ: luồng duyệt thường của công cụ (hỏi quyền chủ dự án) chạy tiếp.
+  // Antigravity coi JSON thiếu "decision" (kể cả {}) là CHẶN, nên không được in {}; còn "allow" thì bỏ qua cả bước
+  // hỏi quyền. Đã thử trên Antigravity thật 01/12/2026: không in gì thì lệnh chạy, có hỏi quyền như thường.
   process.exit(0);
 }
 
