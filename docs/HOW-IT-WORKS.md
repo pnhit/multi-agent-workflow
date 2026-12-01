@@ -106,7 +106,10 @@ Ngoài ra, khi `watch.sh` báo có việc chờ Master, bạn nói với Master 
 | **Mỗi lần đánh thức là một phiên mới, ngắn** | Không phiên nào phình to vì giữ lịch sử dài. Trạng thái được đọc từ file |
 | **`AGENTS.md` ngắn, việc từng vai tách riêng** | `AGENTS.md` (công cụ nào cũng tự nạp, có công cụ nạp lại mỗi lượt) chỉ giữ phần chung. Việc riêng nằm trong `workflow/roles/master.md`, `coder.md`, `tester.md`: Coder, Tester chỉ đọc file vai của mình, không đọc phần của Master. Áp dụng cho mọi công cụ, không riêng Claude |
 | **Chỉ đọc file có `to:` là mình, cộng những gì `can_doc:` chỉ tới** | Agent không đọc cả dự án |
-| **Phiên Master gọn** | Master không đọc code hay log, chỉ đọc tài liệu, câu hỏi và báo cáo ngắn |
+| **Phiên Master bỏ được, file là bộ nhớ** | Mỗi lượt, công cụ gửi lại cả phiên cho model, nên phiên dài thì mọi lượt sau đều đắt. Đo ở một dự án thật: phiên Master tốn gấp 2,5 lần mọi subagent cộng lại. Master ghi mọi điều đã chốt vào file (mục "Hiện trạng (Master)" trong `SPEC.md`), rồi đề nghị bạn mở phiên mới cùng ID sau mỗi lần giao hàng hay trước khi chờ lâu (`master.md` mục 4) |
+| **Master giao việc đọc nhiều cho subagent** | Khảo sát code nhiều file, đọc diff lớn, review MR, đọc log dài: subagent chỉ đọc làm rồi trả bản tóm tắt, phần nó đọc không nằm lại trong phiên Master. Log test ghi ra file, Master chỉ xem phần cuối |
+| **Phần ít dùng của Master tách riêng** | `master-setup.md` (lần đầu trong dự án) và `master-delivery.md` (tích hợp, giao hàng, theo dõi MR) chỉ đọc khi tới bước đó |
+| **Tự nén phiên sớm** | `.claude/settings.json` đặt `"autoCompactWindow": 300000`: Claude Code tự nén khi phiên tới 300 nghìn token, thay vì gần 1 triệu với model có ngữ cảnh 1M. Muốn khác thì đổi số (tối thiểu 100000), hoặc gõ `/autocompact <số>` trong phiên |
 | **Model theo việc** | Việc thường giao cho agent dùng model nhanh, rẻ; việc khó giao cho agent dùng model mạnh (khai trong `agents.txt`) |
 | **`AGENTS.md` và `workflow/roles/` ổn định** | Ít sửa thì công cụ dùng lại được bộ nhớ đệm prompt, rẻ hơn |
 | **Tính năng có sẵn của công cụ** | Claude Code: `/compact`, `/clear`, tắt các máy chủ MCP không dùng (`/mcp`), xem mức dùng bằng `/cost` hoặc `/usage` (tuỳ phiên bản). Antigravity: `--effort low` cho việc nhẹ. Codex: mức suy luận `model_reasoning_effort` |
@@ -145,7 +148,7 @@ Chạy `sh workflow/watch.sh` (tự mở kèm monitor; cần Node.js 18 trở l�
 - **Bấm vào một agent:** xem file đang chờ nó và log gần nhất. Bấm vào một Master: thêm dòng trạng thái của Master (đã chờ bạn bao lâu), các tính năng nó phụ trách (tiến độ từng việc, câu hỏi và lỗi còn mở, subagent đang chạy) và việc đang chờ bạn kèm câu cần nói.
 - **Chỉ đọc**, tự làm mới 3 giây một lần, chỉ mở trên máy bạn. Trang đọc đúng các file mà `watch.sh` đọc, và không cần cài thư viện nào.
 
-**Sau này:** chat với Master và bấm duyệt ngay trên trang (thiết kế trong `specs/phase-3.md`, bản phác trong `internal/mockups/`).
+**Sau này:** chat với Master và bấm duyệt ngay trên trang (ý tưởng ban đầu trong `archive/ag/specs/phase-3.md`, bản phác trong `archive/ag/internal/mockups/`).
 
 ## 7. Chia tài khoản: 2 tài khoản Claude và 1 tài khoản Antigravity
 
