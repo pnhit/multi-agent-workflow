@@ -60,7 +60,9 @@ function layout(vwMin){
 let NIGHT=false,DUSK=false;
 const FORCE_H=(()=>{const v=new URLSearchParams(location.search).get('gio');return v!=null&&v!==''&&!isNaN(v)?Number(v):null})();
 function timeOfDay(){const h=FORCE_H!=null?FORCE_H:new Date().getHours();NIGHT=h>=19||h<6;DUSK=!NIGHT&&(h>=17||h<7)}
-const MOTION_OK=!window.matchMedia||!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Hoạt hình: hệ điều hành không bật "giảm chuyển động" và người xem không tắt trong ⚙ CÀI ĐẶT (đổi được lúc đang xem)
+const SYS_MOTION=!window.matchMedia||!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let MOTION_OK=SYS_MOTION&&setOn('motion');
 // Nhớ chỗ của từng agent ở lần vẽ trước: đổi chỗ (cây nước ↔ bàn) thì cho đi bộ; tính năng vừa xong thì bắn pháo giấy
 const PREV_PLACE=new Map(),PREV_STATUS=new Map(),PREV_ITEM=new Map(),PREV_NOW=new Map(),PREV_RUN=new Map(),ARRIVE=new Map();let PARTY=[];
 // Chỗ của từng agent ở lần vẽ gần nhất: x, y (đỉnh đầu), say (chỗ bong bóng phản ứng), foot (chân, gần lối đi), kbY (mặt bàn cạnh bàn phím)
@@ -131,7 +133,7 @@ function build(){
  const FIN=x=>x==='done'||x==='delivered',TFIN=x=>x==='verified'||x==='done',celeb=[];
  S.features.forEach(f=>{const p=PREV_STATUS.get(f.dir);
   if(p&&p!==f.status)news(f.id+' → '+stOf(f));
-  if(p&&!FIN(p)&&FIN(f.status)){if(f.status==='done')PARTY.push({id:f.id,at:now});celeb.push({big:true,f})}
+  if(p&&!FIN(p)&&FIN(f.status)){if(f.status==='done'&&setOn('party'))PARTY.push({id:f.id,at:now});celeb.push({big:true,f})}
   PREV_STATUS.set(f.dir,f.status);
   f.items.forEach(it=>{if(it.kind!=='tasks')return;const q=PREV_ITEM.get(it.path);
    if(q&&q!==it.status)news(f.id+' '+it.id+' → '+stVi(it.status));
@@ -196,7 +198,7 @@ function build(){
  // Tết: băng rôn vẽ sau cửa sổ cho khỏi bị che; đèn lồng treo chỗ trống trên tường
  if(SEASON==='tet')s+=tetBanner(70,284)+lantern(88,20)+lantern(356,20)+lantern(OW-60,20)+(WIDE?lantern(L0+Math.round(LW*.3),20):'');
  // biển đếm số lần bạn đuổi trộm hôm nay, dưới đồng hồ
- s+=RR(242,56,48,11,2,'#3b2a20',K(.5))+T(266,63.6,5.6,'#ffe9b0','Đuổi trộm: '+thiefCount());
+ if(setOn('thief'))s+=RR(242,56,48,11,2,'#3b2a20',K(.5))+T(266,63.6,5.6,'#ffe9b0','Đuổi trộm: '+thiefCount());
  s+=lounge(laneB-4,!WIDE);
  if(WIDE)s+=loungeWall(S.agents.filter(a=>a.running).length,need,done.length)+partition(LR,lanes.concat(laneB),H)
   +RR(L0+6,128,LW-20,RROWS*104-10,10,'#c96f5a',' fill-opacity=".18" stroke="#c96f5a" stroke-opacity=".5" stroke-width="1.5"')+playCorner(d0,laneB);

@@ -89,9 +89,9 @@ details.flash{outline:3px solid var(--wait);outline-offset:2px}
 /* chú thích: bảng nổi góc dưới bên trái, mở bằng nút ❔ CHÚ THÍCH trên đầu trang */
 button.badge{cursor:pointer;color:var(--fg);font-family:ui-monospace,Consolas,monospace}
 button.badge[aria-expanded="true"]{background:var(--waitbg);color:var(--wait)}
-#help{position:fixed;left:16px;bottom:16px;width:min(620px,calc(100% - 32px));max-height:75vh;overflow:auto;z-index:6}
+#help,#settings{position:fixed;left:16px;bottom:16px;width:min(620px,calc(100% - 32px));max-height:75vh;overflow:auto;z-index:6}
 #help ul{margin:4px 0 8px;padding-left:20px;font-size:13.5px}#help li{margin:2px 0}#help h3{font:700 12px ui-monospace,Consolas,monospace;color:var(--fg2);margin:10px 0 2px}
-#help>button{float:right;font:inherit;font-size:13px;border:2px solid var(--ink);background:var(--paper);color:var(--fg);cursor:pointer;box-shadow:2px 2px 0 var(--ink)}
+#help>button,#settings>button,#settings .setrow button{float:right;font:inherit;font-size:13px;border:2px solid var(--ink);background:var(--paper);color:var(--fg);cursor:pointer;box-shadow:2px 2px 0 var(--ink)}
 details{margin:6px 0}details summary{cursor:pointer;font-weight:600}
 table{border-collapse:collapse;width:100%;font-size:13px;margin-top:4px}
 td{padding:3px 6px;border-top:1px dashed var(--line);vertical-align:top}
@@ -114,3 +114,7 @@ td:last-child{white-space:nowrap}
 #detail .mnow{font-weight:600}#detail .mwait{color:var(--bad);font-weight:700}
 #detail pre{white-space:pre-wrap;font-size:12px;background:var(--bg);border:1px solid var(--line);padding:8px;max-height:280px;overflow:auto}
 #detail button{float:right;font:inherit;font-size:13px;border:2px solid var(--ink);background:var(--paper);color:var(--fg);cursor:pointer;box-shadow:2px 2px 0 var(--ink)}
+#settings{width:min(420px,calc(100% - 32px))}#settings h3{font:700 12px ui-monospace,Consolas,monospace;color:var(--fg2);margin:10px 0 4px}
+#settings label.set{display:block;margin:3px 0;font-size:14px;cursor:pointer}#settings .setrow{display:flex;gap:8px;margin:12px 0 4px}#settings .setrow button{float:none}
+/* tắt hoạt hình trong ⚙: mọi hoạt hình CSS đứng yên (hoạt hình JS dừng theo MOTION_OK) */
+.still *,.still *::before,.still *::after{animation:none!important;transition:none!important}

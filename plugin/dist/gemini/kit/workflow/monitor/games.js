@@ -4,13 +4,13 @@
 // PLAY: ván đang chơi {game, ids:[hai người], score, until, next}; lâu lâu tự bắt đầu, hay bấm vào bàn để gọi người ra chơi
 let PLAY=null,PLAY_AT=Date.now()+60000,PLAY_TICK=0;
 const GAME_NAME={foos:'bi lắc',ping:'bóng bàn'};
-function startGame(game){if(PLAY||!WIDE||!GAME_POS[game]||!MOTION_OK)return false;
+function startGame(game){if(PLAY||!setOn('games')||!WIDE||!GAME_POS[game]||!MOTION_OK)return false;
  const now=Date.now(),ids=[...PLACES].filter(([id,p])=>p.zone==='cooler'&&!((HIDE.get(id)||0)>now)).map(([id])=>id);if(ids.length<2)return false;
  const a=pick(ids),b=pick(ids.filter(x=>x!==a));
  PLAY={game,ids:[a,b],score:[0,0],until:now+(S.demo?20000:30000)+Math.random()*12000,next:now+WALK_MS+2500};
  news(a+' và '+b+' ra chơi '+GAME_NAME[game]);keepScroll(build);return true}
 function playTick(){const now=Date.now();
- if(!PLAY){if(WIDE&&MOTION_OK&&now>PLAY_AT){PLAY_AT=now+(S&&S.demo?40000:90000)+Math.random()*90000;const gs=Object.keys(GAME_POS);if(gs.length)startGame(pick(gs))}return}
+ if(!PLAY){if(setOn('games')&&WIDE&&MOTION_OK&&now>PLAY_AT){PLAY_AT=now+(S&&S.demo?40000:90000)+Math.random()*90000;const gs=Object.keys(GAME_POS);if(gs.length)startGame(pick(gs))}return}
  if(now>PLAY.until){const w=PLAY.score[0]>=PLAY.score[1]?0:1;react(PLAY.ids[w],'Thắng rồi! 🏆',3000);react(PLAY.ids[1-w],'Ván sau nhé!',2600,400);
   news(PLAY.ids[w]+' thắng '+GAME_NAME[PLAY.game]+' '+Math.max(...PLAY.score)+'-'+Math.min(...PLAY.score));PLAY=null;keepScroll(build);return}
  if(now>PLAY.next){PLAY.next=now+2500+Math.random()*2500;const w=Math.random()<.5?0:1;PLAY.score[w]++;

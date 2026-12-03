@@ -6,11 +6,11 @@ const CHEERS=['Yeah!','Xong rồi!','🎉','Tuyệt!','Hú hú!','Đỉnh!','Hoa
 function burst(x,y){if(!MOTION_OK)return;const fx=$('#pets');if(!fx)return;
  const g=document.createElementNS('http://www.w3.org/2000/svg','g');g.innerHTML=confetti(x,y,0);fx.appendChild(g);setTimeout(()=>g.remove(),3000)}
 // Một việc (T-xx) vừa kiểm tra đạt hay xong: người trong tính năng đó reo, pháo giấy trên chỗ người làm
-function smallParty(f,it){const ids=f.members.filter(id=>PLACES.has(id));
+function smallParty(f,it){if(!setOn('party'))return;const ids=f.members.filter(id=>PLACES.has(id));
  ids.forEach((id,i)=>{react(id,pick(CHEERS),3200,i*160);markAg(CHEER,'cheer',id,3000)});
  const p=PLACES.get(it.assignee)||PLACES.get(ids[0]);if(p)burst(p.x,p.say-6)}
 // Một tính năng vừa xong: pháo hoa toàn màn hình, cả văn phòng reo, chó mèo cũng góp vui
-function bigParty(f){
+function bigParty(f){if(!setOn('party'))return;
  [...PLACES.keys()].forEach((id,i)=>{react(id,pick(CHEERS),4500,(i%12)*140);markAg(CHEER,'cheer',id,4200)});
  if(CRIT.dog){say(CRIT.boss,'Tuyệt vời!',60);say(CRIT.dog,'Gâu gâu!',40);say(CRIT.cat,'Meo meo!',40)}
  fireworks(f.id+' xong!',f.title)}
@@ -52,9 +52,9 @@ function objAct(act,k,g){const pt=svgPt(g),[kx,ky]=String(k||'').split(',').map(
   case 'clock':{const w=S.watch||{state:'never'},sec=Math.round((Date.now()-(w.at||0))/1000);
    fxSay(pt.x,Math.max(4,pt.y-14),w.state==='running'?'watch.sh quét '+(sec<60?sec+' giây':Math.round(sec/60)+' phút')+' trước':w.state==='dead'?'watch.sh dừng từ '+hh(w.at):'watch.sh không chạy',3000);break}
   case 'board':openFeature(k);break;
-  case 'bowl':fillBowl(pt);break;
-  case 'cheese':putCheese(pt);break;
-  case 'game':if(!startGame(k))fxSay(pt.x,pt.y-16,PLAY?'Đang có người chơi rồi':'Cần ít nhất 2 người rảnh');break;
+  case 'bowl':if(setOn('dog'))fillBowl(pt);else fxSay(pt.x,pt.y-16,'Chó đang tắt (⚙ CÀI ĐẶT)');break;
+  case 'cheese':if(setOn('mouse'))putCheese(pt);else fxSay(pt.x,pt.y-16,'Chuột đang tắt (⚙ CÀI ĐẶT)');break;
+  case 'game':if(!startGame(k))fxSay(pt.x,pt.y-16,!setOn('games')?'Trò chơi đang tắt (⚙ CÀI ĐẶT)':PLAY?'Đang có người chơi rồi':'Cần ít nhất 2 người rảnh');break;
  }}
 // Bể cá: rắc thức ăn, hai con cá bơi lên đớp
 function feedFish(x,b){if(isNaN(x))return;let s='';

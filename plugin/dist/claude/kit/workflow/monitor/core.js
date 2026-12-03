@@ -65,6 +65,11 @@ const clk=(act,key,inner,title)=>'<g class="obj" data-act="'+act+'" data-k="'+es
 // Ghi nhớ trong trình duyệt của người xem (thời tiết chọn tay, số lần đuổi trộm); không ghi được thì thôi
 const store={get(k,d){try{const v=localStorage.getItem('ag-mon-'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('ag-mon-'+k,JSON.stringify(v))}catch(e){}}};
 let WEATHER=store.get('weather','auto'),TV_CH=0,BOWL_FULL=false,BOWL=null,CHEESE=null,GAME_POS={},GLOWS=[];
+// Cài đặt của người xem (nút ⚙ CÀI ĐẶT): bật, tắt từng trò vui. Lưu trong trình duyệt này, không ghi gì vào dự án.
+// Thiếu khoá (bản cũ chưa có) thì coi là bật
+const SET_DEF={dog:true,cat:true,mouse:true,thief:true,walk:true,games:true,party:true,season:true,motion:true};
+let SET=Object.assign({},SET_DEF,store.get('settings',{}));
+const setOn=k=>SET[k]!==false;
 const LAMP_OFF=new Set(),BLOOM=new Set(),HIDE=new Map(),WOKE=new Map();
 const WEATHERS=['auto','rain','snow','clear'],WEATHER_NAME={auto:'Thời tiết tự động',rain:'Trời mưa ☔',snow:'Tuyết rơi ❄',clear:'Trời quang ☀'};
 // Mùa lễ: Noel cả tháng 12 (mũ ông già Noel từ ngày 20); Tết từ 10 ngày trước tới 7 ngày sau mùng 1.
@@ -74,6 +79,7 @@ const FORCE_SEASON=(()=>{try{return new URLSearchParams(location.search).get('mu
 let SEASON='',HATS=false;
 function seasonOf(){
  if(FORCE_SEASON)return{s:FORCE_SEASON==='khong'?'':FORCE_SEASON,hats:FORCE_SEASON==='noel'};
+ if(!setOn('season'))return{s:'',hats:false};
  const d=new Date(),y=d.getFullYear();
  for(const yy of [y,y+1]){const t=TET[yy];if(!t)continue;const diff=(d-new Date(t+'T00:00'))/864e5;if(diff>=-10&&diff<=7)return{s:'tet',hats:false}}
  return d.getMonth()===11?{s:'noel',hats:d.getDate()>=20}:{s:'',hats:false}}

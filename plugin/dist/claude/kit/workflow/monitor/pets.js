@@ -66,19 +66,38 @@ function move(a,k){let left=a.spd*k*(a.boost?(a.flee?2.2:1.6):1);const sx=a.x,sy
   if(a.x===n.x&&a.y===n.y)a.path.shift()}
  a.odo+=Math.abs(a.x-sx)+Math.abs(a.y-sy);return !a.path.length}
 const say=(a,t,n)=>{a.say=t;a.sayT=n||14};
+// restCrit: đưa một con về chỗ nghỉ (bật, tắt trong ⚙): chó ngủ ở ổ, mèo ngủ tại chỗ, chuột trốn trong hang, trộm đi
+// vắng, bạn về bàn. Tắt thì nó đứng yên ở đó; bật lại thì từ đó sống tiếp như thường
+function restCrit(n){const a=CRIT[n];if(!a||!G)return;const at=id=>G.get(id);
+ a.path=[];a.hop=null;a.say='';a.sayT=0;a.jump=0;a.flee=false;a.boost=false;
+ if(n==='dog'){const p=at(BED);a.x=p.x;a.y=p.y;a.mode='sleep';a.pose='sleep';a.wait=200}
+ else if(n==='cat'){if(CATDESK)catDesk('');const p=at(nodeAt(a.x,a.desk&&a.mode==='ondesk'?a.desk.foot:a.y));a.x=p.x;a.y=p.y;a.mode='nap';a.pose='sleep';a.wait=200}
+ else if(n==='mouse'){const p=at(HOLE);a.x=p.x;a.y=p.y;a.mode='hide';a.hidden=true;a.wait=160;CHEESE=null}
+ else if(n==='thief'){a.mode='away';a.loot=false;a.scared=false;a.wait=thiefGap(true)}
+ else if(n==='boss'){const p=at(SPOT);a.x=p.x;a.y=p.y;a.mode='desk';a.pose='stand';a.wait=bossGap();a.stops=0;a.pause=0;setAway()}
+ // con khác đang đuổi, đang theo con vừa tắt thì thôi
+ const d=CRIT.dog,c=CRIT.cat;
+ if(n==='thief'&&d.mode==='chaseThief'){d.mode='roam';d.wait=20;d.path=[]}
+ if(n==='boss'&&d.mode==='follow'){d.mode='roam';d.wait=20;d.path=[]}
+ if(n==='mouse'&&(c.mode==='chase'||c.mode==='guard')){c.mode='roam';c.wait=20;c.path=[]}
+ if(n==='dog'&&c.mode==='flee'){c.mode='roam';c.wait=20}}
 function think(k){
  const d=CRIT.dog,c=CRIT.cat,m=CRIT.mouse,b=CRIT.boss,th=CRIT.thief;
  [d,c,m,b,th].forEach(a=>{if(a.sayT>0)a.sayT-=k;if(a.jump>0)a.jump-=k});
  // bạn: ngồi bàn một lúc, rồi đi qua vài chỗ ngẫu nhiên, mỗi chỗ đứng nhìn và nói một câu, xong về bàn
- if(b.mode==='desk'){if((b.wait-=k)<=0){b.mode='tour';b.stops=2+Math.floor(Math.random()*3);b.pause=0;goTo(b,nearNode(b,360));setAway();
-  if(d.mode==='roam'&&Math.random()<.6){d.mode='follow';d.re=0}}}
+ // Tắt trong ⚙ (walk, dog, cat, mouse, thief): con đó đứng yên ở chỗ nghỉ (restCrit), bỏ qua phần của nó và
+ // phần các con khác phản ứng với nó (chó đuổi mèo, mèo rượt chuột, chó đuổi trộm)
+ if(!setOn('walk')){}
+ else if(b.mode==='desk'){if((b.wait-=k)<=0){b.mode='tour';b.stops=2+Math.floor(Math.random()*3);b.pause=0;goTo(b,nearNode(b,360));setAway();
+  if(setOn('dog')&&d.mode==='roam'&&Math.random()<.6){d.mode='follow';d.re=0}}}
  else if(b.pause>0){if((b.pause-=k)<=0){if(b.stops>0)goTo(b,nearNode(b,300));else{b.mode='back';goTo(b,SPOT)}}}
  else if(move(b,k)){
   if(b.mode==='back'){b.mode='desk';b.wait=bossGap();if(d.mode==='follow'){d.mode='roam';d.wait=20}setAway()}
   else{b.stops--;b.pause=50+Math.random()*50;say(b,BOSS_SAY[Math.floor(Math.random()*BOSS_SAY.length)],40)}}
  b.pose=b.path.length?'walk':'stand';
  // chuột: trốn trong lỗ, chui ra chạy một hai vòng rồi về
- if(m.mode==='hide'){if(CHEESE&&m.wait>30)m.wait=30;if((m.wait-=k)<=0){m.hidden=false;
+ if(!setOn('mouse')){}
+ else if(m.mode==='hide'){if(CHEESE&&m.wait>30)m.wait=30;if((m.wait-=k)<=0){m.hidden=false;
   if(CHEESE){m.mode='cheese';goTo(m,nodeAt(CHEESE.x,CHEESE.y))}else{m.mode='out';m.trips=1+Math.floor(Math.random()*2);goTo(m,randNode())}}}
  else if(move(m,k)){
   if(m.mode==='home'){m.mode='hide';m.hidden=true;m.flee=false;m.wait=160+Math.random()*260;if(c.mode==='chase'){c.mode='guard';c.wait=90+Math.random()*90;goTo(c,GUARD)}}
@@ -90,13 +109,14 @@ function think(k){
  if(m.boost&&m.sayT<=0)say(m,'Chít!',12);
  // mèo: đang nhảy lên, xuống bàn thì bay theo đường cong; đang nằm trên bàn thì kệ chuột
  const onDesk=c.hop||c.mode==='todesk'||c.mode==='ondesk';
- if(c.hop){const h=c.hop;h.t=Math.min(1,h.t+k/10);c.x=h.x0+(h.x1-h.x0)*h.t;c.y=h.y0+(h.y1-h.y0)*h.t-Math.sin(h.t*Math.PI)*16;if(h.t>=1){c.hop=null;c.x=h.x1;c.y=h.y1}}
+ if(!setOn('cat')){}
+ else if(c.hop){const h=c.hop;h.t=Math.min(1,h.t+k/10);c.x=h.x0+(h.x1-h.x0)*h.t;c.y=h.y0+(h.y1-h.y0)*h.t-Math.sin(h.t*Math.PI)*16;if(h.t>=1){c.hop=null;c.x=h.x1;c.y=h.y1}}
  else if(c.mode==='todesk'){c.spd=2.4;if(move(c,k)){const p=c.desk;c.dir=p.x+14>c.x?1:-1;c.hop={x0:c.x,y0:c.y,x1:p.x+14,y1:p.kbY,t:0};c.mode='ondesk';c.wait=170+Math.random()*90;catDesk(p.id)}}
  else if(c.mode==='purr'){if((c.wait-=k)<=0){c.mode='roam';c.wait=20}}
  else if(c.mode==='ondesk'){if((c.wait-=k)<=0){const n=G.get(nodeAt(c.x,c.desk.foot));c.hop={x0:c.x,y0:c.y,x1:n.x,y1:n.y,t:0};c.mode='roam';c.wait=30;catDesk('')}}
  // mèo: thấy chuột thì rượt (đang ngủ thì thỉnh thoảng mới tỉnh)
  else if(!m.hidden&&c.mode!=='chase'&&c.mode!=='flee'&&(c.mode!=='nap'||Math.random()<.008*k)){c.mode='chase';c.re=0;say(c,'Meo!')}
- if(onDesk||c.mode==='purr'){}
+ if(!setOn('cat')||onDesk||c.mode==='purr'){}
  else if(c.mode==='chase'){c.spd=2.1;if((c.re-=k)<=0){c.re=6;goTo(c,nodeAt(m.x,m.y))}move(c,k)}
  else if(c.mode==='guard'){c.spd=1.5;if(move(c,k)){c.dir=HOLE_X<c.x?-1:1;if((c.wait-=k)<=0){c.mode='roam';c.wait=10}}}
  else if(c.mode==='flee'){c.spd=3;if(move(c,k)){c.mode='roam';c.wait=30}}
@@ -108,7 +128,8 @@ function think(k){
  c.pose=c.hop?'walk':c.mode==='nap'||c.mode==='ondesk'?'sleep':c.path.length?'walk':'sit';
  // chó: đi dạo, ra ngồi cạnh bàn bạn, hay về ổ ngủ
  if(d.mode!=='follow')d.spd=1.5;
- if(d.mode==='follow'){if(b.mode==='desk'){d.mode='roam';d.wait=20}
+ if(!setOn('dog')){}
+ else if(d.mode==='follow'){if(b.mode==='desk'){d.mode='roam';d.wait=20}
   else{d.spd=1.9;if((d.re-=k)<=0){d.re=8;if(dist(d,b)>16)goTo(d,nodeAt(b.x,b.y));else d.path=[]}move(d,k)}}
  else if(d.mode==='sleep'){if((d.wait-=k)<=0){d.mode='roam';d.wait=0}}
  else if(d.mode==='bed'){if(move(d,k)){d.mode='sleep';d.wait=260+Math.random()*320}}
@@ -130,11 +151,12 @@ function think(k){
   if(r<.15){d.mode='bed';goTo(d,BED)}else if(r<.3){goTo(d,SPOT);d.wait=60+Math.random()*80}else{goTo(d,randNode());d.wait=20+Math.random()*70}}
  d.pose=d.mode==='sleep'?'sleep':d.path.length?'walk':'sit';
  // chó đi sát mèo: mèo giật mình nhảy lên rồi chạy đi; chó thấy chuột thì sủa
- if(d.pose==='walk'&&!onDesk&&!c.hop&&c.mode!=='flee'&&c.jump<=0&&dist(d,c)<14){c.jump=12;say(c,'!',12);say(d,'Gâu!');c.mode='flee';goTo(c,farNode(c))}
- if(!m.hidden&&d.pose!=='sleep'&&d.sayT<=0&&dist(d,m)<18)say(d,'Gâu!');
+ if(setOn('dog')&&setOn('cat')&&d.pose==='walk'&&!onDesk&&!c.hop&&c.mode!=='flee'&&c.jump<=0&&dist(d,c)<14){c.jump=12;say(c,'!',12);say(d,'Gâu!');c.mode='flee';goTo(c,farNode(c))}
+ if(setOn('dog')&&!m.hidden&&d.pose!=='sleep'&&d.sayT<=0&&dist(d,m)<18)say(d,'Gâu!');
  // tên trộm: thỉnh thoảng thò đầu nhìn qua cửa sổ; có lúc lẻn qua cửa vào lấy bánh trên một bàn rồi chuồn.
  // Chó đang thức mà thấy (trong tầm 220) thì đuổi, trộm bỏ chạy
- if(th.mode==='away'){th.counted=false;if((th.wait-=k)<=0){th.mode='peek';th.wait=110}}
+ if(!setOn('thief')){}
+ else if(th.mode==='away'){th.counted=false;if((th.wait-=k)<=0){th.mode='peek';th.wait=110}}
  else if(th.mode==='peek'){if(th.wait>=80&&th.wait-k<80)say(th,pick(['Hehe…','Có ai không?','👀']),40);
   if((th.wait-=k)<=0){const desks=[...PLACES].filter(([,p])=>p.zone==='desk');
    if(desks.length&&!th.scared&&Math.random()<.55){const [id,p]=pick(desks),n=G.get(DOOR);th.x=n.x;th.y=n.y;th.tgt={id,...p};th.mode='sneak';goTo(th,nodeAt(p.x,p.foot));say(th,'Suỵt…',40)}
@@ -143,7 +165,7 @@ function think(k){
  else if(th.mode==='grab'){if((th.wait-=k)<=0){th.loot=true;th.mode='leave';goTo(th,DOOR)}}
  else if(th.mode==='leave'||th.mode==='run'){th.spd=th.mode==='run'?3.2:1.5;if(move(th,k)){th.mode='away';th.loot=false;th.wait=thiefGap();if(d.mode==='chaseThief'){d.mode='roam';d.wait=20}}}
  th.pose=th.path.length?'walk':'stand';
- if((th.mode==='sneak'||th.mode==='grab'||th.mode==='leave')&&d.mode!=='sleep'&&d.mode!=='bed'&&dist(d,th)<180){
+ if(setOn('dog')&&(th.mode==='sneak'||th.mode==='grab'||th.mode==='leave')&&d.mode!=='sleep'&&d.mode!=='bed'&&dist(d,th)<180){
   d.mode='chaseThief';d.re=0;say(d,'Gâu gâu!',40);th.mode='run';say(th,'Chuồn thôi!',40);goTo(th,DOOR)}
 }
 /* hình con vật: gốc toạ độ ở giữa chân, mặt quay sang phải */
@@ -184,6 +206,8 @@ function drawCrit(){
  const t=performance.now();
  ['dog','cat','mouse','boss','thief'].forEach(n=>{const a=CRIT[n];let g=svg.querySelector('[data-c="'+n+'"]');
   if(!g){g=document.createElementNS('http://www.w3.org/2000/svg','g');g.setAttribute('data-c',n);g.setAttribute('class','crit');svg.appendChild(g);g.addEventListener('pointerdown',()=>poke(n))}
+  // tắt trong ⚙: không vẽ (bạn, n==='boss', vẫn ngồi bàn khi tắt đi dạo: không ẩn)
+  if(n!=='boss'&&!setOn(n)){if(g._k!=='off'){g._k='off';g.innerHTML='';g.removeAttribute('transform')}return}
   if(n==='thief'){
    const talk=a.sayT>0?a.say:'';
    if(a.mode==='away'){if(g._k!=='away'){g._k='away';g.innerHTML='';g.removeAttribute('transform')}return}
@@ -255,7 +279,7 @@ function nearestPerson(a,max,deskOnly,min){let best=null,bd=max;min=min||0;
  return best}
 // Bấm vào con vật. Chó: sủa rồi đuổi người gần nhất (không có ai gần thì chạy nhanh ra chỗ xa).
 // Mèo: kêu rồi nhảy lên bàn gần nhất, nằm cạnh bàn phím một lúc (người ngồi đó ngừng gõ). Chuột: chạy thục mạng về hang.
-function poke(n){const a=CRIT[n];if(!a)return;
+function poke(n){const a=CRIT[n];if(!a||(n!=='boss'&&!setOn(n)))return;
  const combo=()=>{a.clicks=(a.clicks||[]).filter(x=>Date.now()-x<1500);a.clicks.push(Date.now());if(a.clicks.length<3||!MOTION_OK)return false;a.clicks=[];return true};
  if(n==='dog'&&combo()){a.mode='trick';a.wait=40;a.path=[];say(a,pick(['🐾 Lăn nè!','Gâu! Xem nè!','Đưa chân nè 🐾']),36);drawCrit();return}
  if(n==='cat'&&combo()){if(a.mode==='ondesk'||a.mode==='todesk')catDesk('');a.hop=null;a.mode='purr';a.wait=70;a.path=[];say(a,'Grừ grừ ❤',50);

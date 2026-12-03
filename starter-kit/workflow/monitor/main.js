@@ -8,3 +8,7 @@ $('#bHelp').addEventListener('click',()=>setHelp($('#help').hidden));$('#helpClo
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#help').hidden)setHelp(false)});
 // Huy hiệu "N CHỜ BẠN" trên đầu trang: bấm để cuộn xuống khối "Đang chờ bạn" (bốn khối nằm dưới văn phòng)
 $('#bNeed').addEventListener('click',()=>$('#banner').scrollIntoView({behavior:MOTION_OK?'smooth':'auto',block:'start'}));
+// Nút ⚙ CÀI ĐẶT: mở, đóng bảng cài đặt; tắt hoạt hình từ lần trước thì áp dụng ngay khi mở trang
+document.documentElement.classList.toggle('still',!setOn('motion'));
+$('#bSet').addEventListener('click',()=>setSettings($('#settings').hidden));$('#setClose').addEventListener('click',()=>setSettings(false));
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#settings').hidden)setSettings(false)});

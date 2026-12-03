@@ -41,6 +41,8 @@ Văn phòng chiếm màn hình đầu. Ngay dưới là **bốn khối**: màn r
 
 ## 3. Trò vui (không liên quan tới dự án)
 
+Bật, tắt từng thứ ở nút **⚙ CÀI ĐẶT** trên đầu trang: chó, mèo, chuột; người rảnh ra chơi; tên trộm; bạn đi dạo; ăn mừng; trang trí mùa lễ; và cả hoạt hình (tắt thì mọi thứ đứng yên). Có nút "Bật hết" và "Tắt hết trò vui". Tắt một con thì nó biến mất và các con khác thôi phản ứng với nó (mèo không rượt chuột đã tắt, chó không đuổi trộm đã tắt). Tắt trò chơi thì bàn bi lắc, bóng bàn vẫn ở đó, chỉ không ai ra chơi. Lựa chọn lưu trong trình duyệt bạn đang dùng, không ghi gì vào dự án; trình duyệt khác có lựa chọn riêng.
+
 - **Ăn mừng:** một việc vừa kiểm tra đạt (hay xong) thì cả dãy bàn reo, có pháo giấy; một tính năng vừa xong (hay đã giao) thì pháo hoa phủ màn hình vài giây (bấm bất kỳ đâu để tắt) và cả văn phòng đứng dậy reo. Không có âm thanh. Lần mở trang đầu không ăn mừng những gì đã xong từ trước.
 - **Bạn đi dạo:** thỉnh thoảng bạn rời bàn đi một vòng văn phòng, dừng xem vài chỗ và nói một câu; bong bóng việc chờ bạn đi theo trên đầu.
 - **Con vật:** chó, mèo, chuột chạy theo các lối đi. Chó đi dạo, ngồi cạnh bàn bạn hay về ổ ngủ; chuột chạy một vòng, mèo rượt theo; chó đi sát thì mèo bỏ chạy. Bấm vào chó: nó chạy tới người gần nhất sủa; bấm liền 3 lần: lăn một vòng. Bấm vào mèo: nó nhảy lên bàn gần nhất nằm cạnh bàn phím; bấm liền 3 lần: kêu grừ grừ. Bấm vào chuột: nó chạy về hang. Bấm bát ăn: chó chạy về ăn. Bấm hang chuột: đặt phô mai.
@@ -53,7 +55,7 @@ Văn phòng chiếm màn hình đầu. Ngay dưới là **bốn khối**: màn r
 ## 4. Các file của monitor
 
 - `workflow/monitor.js`: máy chủ. Đọc `workflow/` (cùng các file `watch.sh` đọc), trả `/api/state`, phục vụ trang.
-- `workflow/monitor/`: trang. `index.html` và `style.css`; JS chia theo phần: `core.js` (phần chung), `props.js` (đồ vật, phòng chờ), `people.js` (nhân vật, bàn ghế), `scene.js` (dựng văn phòng), `pets.js` (chó, mèo, chuột, tên trộm), `fx.js` (ăn mừng, bấm đồ vật), `games.js` (bi lắc, bóng bàn), `ui.js` (các khu chữ: Cần bạn, file, chi tiết), `main.js` (khởi động, nạp cuối).
+- `workflow/monitor/`: trang. `index.html` và `style.css`; JS chia theo phần: `core.js` (phần chung), `props.js` (đồ vật, phòng chờ), `people.js` (nhân vật, bàn ghế), `scene.js` (dựng văn phòng), `pets.js` (chó, mèo, chuột, tên trộm), `fx.js` (ăn mừng, bấm đồ vật), `games.js` (bi lắc, bóng bàn), `settings.js` (⚙ CÀI ĐẶT), `ui.js` (các khu chữ: Cần bạn, file, chi tiết), `main.js` (khởi động, nạp cuối).
 - Sửa một file trong `monitor/` thì tab đang mở tự tải lại, không cần khởi động lại monitor. Thiếu thư mục này thì trang báo lỗi và chỉ cách chép lại bộ khởi đầu; `/api/state` vẫn chạy.
 
 **Sau này:** chat với Master và bấm duyệt ngay trên trang (ý tưởng ban đầu trong `archive/ag/specs/phase-3.md`, bản phác trong `archive/ag/internal/mockups/`).
