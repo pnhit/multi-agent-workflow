@@ -368,9 +368,11 @@ test('watch.sh trong worktree: chạy bản ở thư mục gốc, trên workflow
     fs.writeFileSync(path.join(wt, 'workflow', 'F-001-a', 'tasks', 'T-01.md'), task('T-01', 'ready', 'none', 'coder-01', 'tester-01'));
     const r = sh(['workflow/watch.sh', '--lint'], { cwd: wt });
     const out = r.stdout + r.stderr;
-    assert.equal(r.status, 0, out);
-    assert.match(out, /thư mục gốc/);
-    assert.match(out, /Không có gì bất thường/);
+    assert.match(out, /Đang ở worktree .*chạy watch\.sh ở thư mục gốc/);
+    // kiểm dữ liệu ở thư mục gốc: việc "không ai cầm" của bản cũ không hiện; bản cũ trong worktree thì bị báo
+    assert.doesNotMatch(out, /không ai cầm/);
+    assert.match(out, /có file trao đổi ghi trong worktree \(workflow\/F-001-a\)/);
+    assert.equal(r.status, 1, out);
   } finally { p.clean(); }
 });
 
@@ -394,4 +396,118 @@ test('watch.sh --keep-logs: đánh thức agent thì xoá log cũ của nó, ch�
     assert.deepEqual(left.slice(0, 2), old.slice(3));
     for (const n of others) assert.ok(fs.existsSync(path.join(logs, n)), n);
   } finally { p.clean(); }
+});
+
+// Đợi tới khi cond() đúng (tiến trình nền của watch.sh ghi log, tin nhắn), tối đa ~10 giây
+const until = async (cond, what) => {
+  for (let i = 0; i < 100; i++) { if (cond()) return; await new Promise(ok => setTimeout(ok, 100)); }
+  assert.fail('quá lâu: ' + what);
+};
+
+test('watch.sh --retry: agent auto lỗi mà file không đổi thì thử lại đúng số lần, rồi thôi; chạy được thì xoá lịch', { skip: NO_SH }, async () => {
+  const p = makeProject();
+  try {
+    fs.copyFileSync(path.join(KIT, 'workflow', 'notify.sh'), path.join(p.root, 'workflow', 'notify.sh'));
+    fs.appendFileSync(path.join(p.root, 'workflow', 'agents.txt'), 'coder-09      coder   auto      sh workflow/chay.sh\n');
+    p.put('workflow/chay.sh', 'echo x >> workflow/lan.txt\nexit "$(cat workflow/ma.txt)"\n');
+    p.put('workflow/ma.txt', '3\n');
+    p.put('workflow/F-001-a/SPEC.md', spec('F-001', 'in_dev', 'master-01'));
+    p.put('workflow/F-001-a/tasks/T-01.md', task('T-01', 'ready', 'coder-09', 'coder-09', 'tester-01'));
+    const tin = path.join(p.top, 'tin.txt');
+    const rd = f => { try { return fs.readFileSync(path.join(p.root, 'workflow', f), 'utf8'); } catch { return ''; } };
+    const runs = () => rd('lan.txt').split('\n').filter(Boolean).length;
+    const msgs = () => (fs.existsSync(tin) ? fs.readFileSync(tin, 'utf8') : '').split('--- html').filter(m => /coder-09 kết thúc với lỗi/.test(m));
+    const once = () => {
+      const r = sh(['workflow/watch.sh', '--once', '--retry', '2', '--retry-wait', '0'], { cwd: p.root, env: { NOTIFY_FILE: tin } });
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+    };
+
+    for (let k = 1; k <= 3; k++) {
+      once();
+      await until(() => runs() === k && msgs().length === k, `lần chạy ${k}`);
+    }
+    const m = msgs();
+    assert.match(m[0], /Sẽ thử lại sau 0 phút \(lần 1\/2\)/);
+    assert.match(m[1], /lần 2\/2/);
+    assert.match(m[2], /Đã thử lại 2 lần, không thử nữa/);
+    assert.equal(rd('.run/coder-09.retry'), '');
+    once();                                                   // hết lượt: không chạy nữa
+    await new Promise(ok => setTimeout(ok, 1000));
+    assert.equal(runs(), 3);
+
+    // file đổi: việc mới, chạy lại; lỗi lần này thì hẹn thử lại từ đầu; chạy được thì xoá lịch
+    p.put('workflow/F-001-a/tasks/T-01.md', task('T-01', 'reopened', 'coder-09', 'coder-09', 'tester-01'));
+    once();
+    await until(() => runs() === 4 && msgs().length === 4, 'việc mới');
+    assert.match(msgs()[3], /lần 1\/2/);
+    p.put('workflow/ma.txt', '0\n');
+    once();
+    await until(() => runs() === 5 && !fs.existsSync(path.join(p.root, 'workflow', '.run', 'coder-09.retry')), 'thử lại thành công');
+    assert.equal(msgs().length, 4);
+  } finally { p.clean(); }
+});
+
+// Lệnh thử: thư mục có dấu cách, tham số có khoảng trắng, tham số rỗng, \ $ ; là chữ thường, nháy kép trong nháy đơn
+const CMD = `sh "workflow/có cách/args.sh" 'a b' "" c\\d $HOME;x 'it"s'`;
+const WANT = ['[a b]', '[]', '[c\\d]', '[$HOME;x]', '[it"s]'];
+
+test('agents.txt: lệnh hiểu dấu nháy (khoảng trắng, tham số rỗng), không chạy $ ; \\; dấu nháy chưa đóng thì lint báo', { skip: NO_SH }, async () => {
+  const p = makeProject();
+  try {
+    p.put('workflow/có cách/args.sh', 'for a in "$@"; do printf "[%s]\\n" "$a"; done > workflow/args.out\n');
+    fs.appendFileSync(path.join(p.root, 'workflow', 'agents.txt'), `coder-09      coder   auto      ${CMD}\n`);
+    p.put('workflow/F-001-a/SPEC.md', spec('F-001', 'in_dev', 'master-01'));
+    p.put('workflow/F-001-a/tasks/T-01.md', task('T-01', 'ready', 'coder-09', 'coder-09', 'tester-01'));
+    const l0 = lint(p.root);
+    assert.equal(l0.code, 0, l0.out);
+    const r = sh(['workflow/watch.sh', '--once'], { cwd: p.root });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const out = path.join(p.root, 'workflow', 'args.out');
+    await until(() => fs.existsSync(out) && /Đọc AGENTS/.test(fs.readFileSync(out, 'utf8')), 'args.out');
+    const args = fs.readFileSync(out, 'utf8').split('\n').filter(Boolean);
+    assert.deepEqual(args.slice(0, 5), WANT);
+    assert.match(args[5], /^\[Đọc AGENTS\.md .*ID của bạn: coder-09/);
+
+    // cửa sổ (window): ghép lệnh vào script bằng đúng dòng cmdq= của open_window, chạy script đó
+    fs.rmSync(out);
+    const script = [
+      `eval "$(sed -n '/^split_cmd() {/,/^}/p' workflow/watch.sh)"`,
+      `eval "$(sed -n '/^shq() {/p' workflow/watch.sh)"`,
+      'cmd=$1; args=$(split_cmd "$cmd")',
+      `eval "$(grep '^  cmdq=' workflow/watch.sh)"`,
+      `printf '%s\\n' "$cmdq'cuối'" > l.sh`,
+      'sh l.sh',
+    ].join('\n');
+    const w = sh(['-c', script, 'sh', CMD + ` 'x'"'"'y'`], { cwd: p.root });
+    assert.equal(w.status, 0, w.stdout + w.stderr);
+    assert.deepEqual(fs.readFileSync(out, 'utf8').split('\n').filter(Boolean), [...WANT, "[x'y]", '[cuối]']);
+
+    fs.appendFileSync(path.join(p.root, 'workflow', 'agents.txt'), 'tester-09     tester  window    claude "--model sonnet\n');
+    assert.match(lint(p.root).out, /`agents\.txt`: lệnh của tester-09 có dấu nháy chưa đóng/);
+  } finally { p.clean(); }
+});
+
+test('watch.sh --lint: báo file trao đổi ghi nhầm trong worktree (WORKFLOW_IN_GIT=no và yes)', { skip: NO_SH }, () => {
+  for (const wig of ['no', 'yes']) {
+    const p = makeProject();
+    try {
+      const conf = path.join(p.root, 'workflow', 'project.conf');
+      fs.writeFileSync(conf, fs.readFileSync(conf, 'utf8').replace('WORKFLOW_IN_GIT=no', `WORKFLOW_IN_GIT=${wig}`));
+      p.put('workflow/F-001-a/SPEC.md', spec('F-001', 'in_dev', 'master-01'));
+      p.put('workflow/F-001-a/tasks/T-01.md', task('T-01', 'ready', 'coder-01', 'coder-01', 'tester-01'));
+      if (wig === 'yes') {
+        fs.writeFileSync(path.join(p.root, '.gitignore'), 'workflow/.run/\nworkflow/logs/\n');
+        git(p.root, 'add', '-A'); git(p.root, 'commit', '-q', '-m', 'workflow');
+      }
+      const wt = path.join(p.top, 'wt');
+      git(p.root, 'worktree', 'add', '-q', '-b', 'x', wt);
+      const l0 = lint(p.root);
+      assert.doesNotMatch(l0.out, /ghi trong worktree/, `${wig}: ${l0.out}`);   // worktree sạch: không báo
+      fs.mkdirSync(path.join(wt, 'workflow', 'F-001-a', 'tasks'), { recursive: true });
+      fs.writeFileSync(path.join(wt, 'workflow', 'F-001-a', 'tasks', 'T-01.md'), task('T-01', 'in_test', 'tester-01', 'coder-01', 'tester-01'));
+      const { code, out } = lint(p.root);
+      assert.equal(code, 1, out);
+      assert.match(out, /có file trao đổi ghi trong worktree \(workflow\/F-001-a/, `${wig}: ${out}`);
+    } finally { p.clean(); }
+  }
 });

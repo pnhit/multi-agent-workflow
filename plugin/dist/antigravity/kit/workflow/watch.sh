@@ -15,6 +15,9 @@
 #   --timeout 60     số phút tối đa cho một lần chạy agent auto; quá thì dừng nó và báo. 0 = không giới hạn
 #   --stale 24       số giờ một file chờ agent mà không đổi thì báo là bất thường. 0 = không kiểm
 #   --keep-logs 50   số log giữ lại cho MỖI agent trong workflow/logs/ (xoá log cũ hơn lúc đánh thức). 0 = giữ hết
+#   --retry 2        agent auto kết thúc với lỗi (không tính quá giờ) mà file chờ không đổi: thử lại tối đa bấy nhiêu
+#                    lần (vẫn tính vào --max-wakes). 0 = không thử lại
+#   --retry-wait 5   số phút chờ trước mỗi lần thử lại
 #   --port 4300      cổng của trang monitor
 #   --no-monitor     không mở kèm monitor
 #   --fetch 10       cứ bao nhiêu phút thì `git fetch` một lần (để biết MR nào đã merge). 0 = không fetch.
@@ -61,6 +64,8 @@ MAXWAKES=6
 TIMEOUT=60
 STALE=24
 KEEPLOGS=50
+RETRY=2
+RETRYWAIT=5
 PORT=4300
 FETCH=10
 NOMON=0
@@ -78,6 +83,8 @@ while [ $# -gt 0 ]; do
     --timeout) need_num "$1" "${2:-}"; shift; TIMEOUT="$1" ;;
     --stale) need_num "$1" "${2:-}"; shift; STALE="$1" ;;
     --keep-logs) need_num "$1" "${2:-}"; shift; KEEPLOGS="$1" ;;
+    --retry) need_num "$1" "${2:-}"; shift; RETRY="$1" ;;
+    --retry-wait) need_num "$1" "${2:-}"; shift; RETRYWAIT="$1" ;;
     --resume) [ -n "${2:-}" ] || { echo "--resume cần ID agent"; exit 1; }; shift; RESUME="$1" ;;
     --port) need_num "$1" "${2:-}"; shift; PORT="$1" ;;
     --fetch) need_num "$1" "${2:-}"; shift; FETCH="$1" ;;
@@ -88,14 +95,14 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-PASS_ARGS="--interval $INTERVAL --max-wakes $MAXWAKES --timeout $TIMEOUT --stale $STALE --keep-logs $KEEPLOGS --port $PORT --fetch $FETCH"
+PASS_ARGS="--interval $INTERVAL --max-wakes $MAXWAKES --timeout $TIMEOUT --stale $STALE --keep-logs $KEEPLOGS --retry $RETRY --retry-wait $RETRYWAIT --port $PORT --fetch $FETCH"
 [ "$NOMON" = 1 ] && PASS_ARGS="$PASS_ARGS --no-monitor"
 
 [ -f "$AGENTS" ] || { echo "Thiếu $AGENTS. Xem SETUP.md."; exit 1; }
 mkdir -p "$RUN" "$LOGS"
 
 if [ -n "$RESUME" ]; then
-  rm -f "$RUN/$RESUME.paused" "$RUN/$RESUME.wakes" "$RUN/$RESUME.sig"
+  rm -f "$RUN/$RESUME.paused" "$RUN/$RESUME.wakes" "$RUN/$RESUME.sig" "$RUN/$RESUME.retry"
   echo "Đã cho $RESUME chạy lại. watch.sh sẽ đánh thức nó ở lần quét tới nếu còn việc chờ."
   exit 0
 fi
@@ -499,6 +506,23 @@ lint() {
       echo "\`.claude/agents/$(basename "$af")\`: phần đầu file có \": \" trong một giá trị mà không đặt trong ngoặc kép, Claude Code sẽ bỏ qua subagent này"
     fi
   done
+  # Lệnh của agent auto, window có dấu nháy chưa đóng: watch.sh không chạy được lệnh đó
+  grep -v '^[[:space:]]*#' "$AGENTS" | while read -r id role mode cmd; do
+    case "$mode" in auto|window) split_cmd "$cmd" >/dev/null || echo "\`agents.txt\`: lệnh của $id có dấu nháy chưa đóng" ;; esac
+  done
+  # File trao đổi ghi nhầm trong worktree (AGENTS.md mục 4): watch.sh và Master không đọc ở đó, nên không ai được đánh
+  # thức. WORKFLOW_IN_GIT=no: worktree không có workflow/ nào, có thư mục F-* là ghi nhầm. yes: worktree có bản sao đã
+  # commit, file trong đó khác bản commit là ghi nhầm
+  wig=$(sed -n 's/^WORKFLOW_IN_GIT=//p' "$W/project.conf" 2>/dev/null | tail -n 1 | tr -d '\r" ')
+  git -C "$ROOT" worktree list --porcelain 2>/dev/null | awk '/^worktree / { if (n++) print substr($0, 10) }' | while IFS= read -r wt; do
+    [ -d "$wt/workflow" ] || continue
+    if [ "$wig" = yes ]; then
+      ch=$(git -C "$wt" status --porcelain -- workflow 2>/dev/null | awk '{ sub(/^.../, ""); printf "%s%s", (n++ ? ", " : ""), $0 } n == 3 { exit }')
+    else
+      ch=$(cd "$wt/workflow" && for d in F-*/; do [ -d "$d" ] && printf '%s ' "workflow/${d%/}"; done)
+    fi
+    [ -n "$ch" ] && echo "\`$wt\`: có file trao đổi ghi trong worktree ($(echo $ch)). File trong workflow/ chỉ sửa ở thư mục gốc $ROOT: chép phần sửa về đó, rồi xoá hay trả lại bản trong worktree"
+  done
 }
 
 # Chữ ký nội dung của một danh sách file (để biết có gì thay đổi)
@@ -540,22 +564,46 @@ prune_logs() {
     END { for (i = 1; i <= n - k; i++) print a[i] }' | while IFS= read -r n; do rm -f "$LOGS/$n"; done
 }
 
+# split_cmd <lệnh>: tách lệnh trong agents.txt thành từng tham số, mỗi dòng một tham số. Chỉ hiểu dấu nháy "…" và '…'
+# (giữ khoảng trắng bên trong, "" là tham số rỗng); \, $, ;, | là chữ thường, không chạy gì: đường dẫn Windows C:\…
+# vẫn dùng được, và một dòng agents.txt sai không chạy lệnh ngoài ý muốn. Dấu nháy chưa đóng: mã 1, không in gì.
+split_cmd() {
+  printf '%s\n' "$1" | awk '{
+    s = $0; sub(/\r$/, "", s); n = length(s); a = ""; w = 0; q = ""; out = ""
+    for (i = 1; i <= n; i++) {
+      c = substr(s, i, 1)
+      if (q != "") { if (c == q) q = ""; else a = a c; continue }
+      if (c == "\"" || c == "\047") { q = c; w = 1; continue }
+      if (c == " " || c == "\t") { if (w) { out = out a "\n"; a = ""; w = 0 } continue }
+      a = a c; w = 1
+    }
+    if (q != "") exit 1
+    if (w) out = out a "\n"
+    printf "%s", out
+  }'
+}
+# shq <chuỗi>: đặt trong dấu nháy đơn để ghép vào một script sh
+shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
 # open_window <id> <vai> <lệnh> <danh sách file>: mở cửa sổ terminal mới chạy công cụ ở dạng tương tác
 open_window() {
   id="$1"; role="$2"; cmd="$3"; files="$4"
+  args=$(split_cmd "$cmd") || { notify "❌" "Lệnh của $id có dấu nháy chưa đóng" "Sửa dòng $id trong workflow/agents.txt"; return; }
+  # Lệnh ghép vào script của cửa sổ: từng tham số trong dấu nháy đơn, để script chỉ chạy đúng lệnh đó
+  cmdq=$(printf '%s\n' "$args" | while IFS= read -r a; do printf '%s ' "$(shq "$a")"; done)
   make_prompt "$id" "$role" "$files" > "$RUN/$id.prompt"
   prune_logs "$id"
   log="$LOGS/$(date '+%Y%m%d-%H%M%S')-$id.log"
+  printf '[mở cửa sổ %s, lệnh: %s]\n' "$(date '+%H:%M:%S')" "$cmd" > "$log"
   launcher="$RUN/$id.window.sh"
   cat > "$launcher" <<EOF
 #!/usr/bin/env sh
 # Do watch.sh sinh để mở cửa sổ cho $id. Đừng sửa tay.
 cd "$ROOT" || exit 1
 echo \$\$ > "$RUN/$id.pid"
-echo "[mở cửa sổ \$(date '+%H:%M:%S'), lệnh: $cmd]" > "$log"
 printf '\033]0;%s\007' "$id ($role)"
 echo "== $id ($role) == Cửa sổ do watch.sh mở. Lời nhắn đã gửi sẵn cho công cụ."
-$cmd "\$(cat "$RUN/$id.prompt")"
+$cmdq"\$(cat "$RUN/$id.prompt")"
 code=\$?
 echo "[kết thúc, mã \$code]" >> "$log"
 rm -f "$RUN/$id.pid"
@@ -581,22 +629,39 @@ EOF
 
 wake() { # wake <id> <vai> <lệnh> <danh sách file>
   id="$1"; role="$2"; cmd="$3"; files="$4"
+  args=$(split_cmd "$cmd") || { notify "❌" "Lệnh của $id có dấu nháy chưa đóng" "Sửa dòng $id trong workflow/agents.txt"; return; }
   prompt=$(make_prompt "$id" "$role" "$files")
   prune_logs "$id"
   log="$LOGS/$(date '+%Y%m%d-%H%M%S')-$id.log"
-  tcmd=""
-  [ "$TIMEOUT" -gt 0 ] && [ "$HAS_TIMEOUT" = 1 ] && tcmd="timeout ${TIMEOUT}m"
+  tmo=0
+  [ "$TIMEOUT" -gt 0 ] && [ "$HAS_TIMEOUT" = 1 ] && tmo=1
   (
     cd "$ROOT" || exit 1
-    # shellcheck disable=SC2086
-    $tcmd $cmd "$prompt" > "$log" 2>&1 < /dev/null
+    set --
+    while IFS= read -r a; do set -- "$@" "$a"; done <<EOF
+$args
+EOF
+    if [ "$tmo" = 1 ]; then timeout "${TIMEOUT}m" "$@" "$prompt"; else "$@" "$prompt"; fi > "$log" 2>&1 < /dev/null
     code=$?
     echo "[kết thúc, mã $code]" >> "$log"
-    if [ -n "$tcmd" ] && [ "$code" = 124 ]; then
+    if [ "$tmo" = 1 ] && [ "$code" = 124 ]; then
       echo "[hết giờ: chạy quá $TIMEOUT phút nên bị dừng]" >> "$log"
+      rm -f "$RUN/$id.retry"
       notify "❌" "$id chạy quá $TIMEOUT phút, đã bị dừng" "Vai $role. Xem log ${log#$ROOT/}"
     elif [ "$code" != 0 ]; then
-      notify "❌" "$id kết thúc với lỗi (mã $code)" "Vai $role. Xem log ${log#$ROOT/}"
+      # Lỗi mà file chờ không đổi thì chữ ký như cũ, agent sẽ không bao giờ được đánh thức lại. Lỗi thường là tạm thời
+      # (hết hạn mức, mạng): hẹn thử lại sau RETRYWAIT phút, tối đa RETRY lần. .retry: "<giờ được thử> <số lần đã hẹn>"
+      n=$(awk '{ print $2 + 0; exit }' "$RUN/$id.retry" 2>/dev/null); n=${n:-0}
+      if [ "$n" -lt "$RETRY" ]; then
+        echo "$(( $(date +%s) + RETRYWAIT * 60 )) $((n + 1))" > "$RUN/$id.retry"
+        notify "❌" "$id kết thúc với lỗi (mã $code)" "Vai $role. Sẽ thử lại sau $RETRYWAIT phút (lần $((n + 1))/$RETRY). Xem log ${log#$ROOT/}"
+      else
+        rm -f "$RUN/$id.retry"
+        more=""; [ "$RETRY" -gt 0 ] && more=" Đã thử lại $RETRY lần, không thử nữa: sửa xong thì chạy sh workflow/watch.sh --resume $id."
+        notify "❌" "$id kết thúc với lỗi (mã $code)" "Vai $role.$more Xem log ${log#$ROOT/}"
+      fi
+    else
+      rm -f "$RUN/$id.retry"
     fi
   ) &
   echo $! > "$RUN/$id.pid"
@@ -763,7 +828,7 @@ tick() {
     # Dọn dấu "đang chạy" của tiến trình đã chết (ví dụ cửa sổ bị đóng bằng nút X)
     [ -f "$RUN/$id.pid" ] && ! running "$id" && rm -f "$RUN/$id.pid"
     files=$(echo "$data" | awk -F'|' -v a="$id" '$1==a {print $3}')
-    [ -n "$files" ] || { rm -f "$RUN/$id.sig"; continue; }
+    [ -n "$files" ] || { rm -f "$RUN/$id.sig" "$RUN/$id.retry"; continue; }
     [ "$mode" = "auto" ] && running "$id" && continue
     if [ "$mode" = "window" ] && running "$id"; then
       # Cửa sổ đang mở: agent tự sửa file của nó là bình thường; chỉ báo khi có FILE MỚI chờ nó
@@ -775,7 +840,12 @@ tick() {
       continue
     fi
     s=$(sig_of "$files")
-    [ -f "$RUN/$id.sig" ] && [ "$s" = "$(cat "$RUN/$id.sig")" ] && continue
+    if [ -f "$RUN/$id.sig" ] && [ "$s" = "$(cat "$RUN/$id.sig")" ]; then
+      # File chờ không đổi: chỉ đánh thức lại khi lần chạy trước lỗi và đã tới giờ thử lại (wake ghi .retry)
+      [ "$mode" = auto ] && [ -f "$RUN/$id.retry" ] && [ "$(awk '{ print $1 + 0; exit }' "$RUN/$id.retry")" -le "$(date +%s)" ] || continue
+    else
+      rm -f "$RUN/$id.retry"   # file đã đổi: việc mới, đếm lại từ đầu
+    fi
     if [ "$mode" = "auto" ] || [ "$mode" = "window" ]; then
       # Đang tạm dừng: chờ chủ dự án xem rồi chạy --resume
       [ -f "$RUN/$id.paused" ] && continue

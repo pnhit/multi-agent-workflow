@@ -79,7 +79,7 @@ Làn đủ:
 2. trả lời những câu Master không chắc;
 3. nghiệm thu và push.
 
-Ngoài ra, khi `watch.sh` báo có việc chờ Master, bạn nói với Master một câu *"Xử lý việc đang chờ"*. Lý do: Master là phiên bạn đang chat, nên mặc định không chạy tự động. Có thể cho Master tự xử lý cả khi bạn vắng mặt (xem `SETUP.md`, bước 4).
+Ngoài ra, khi `watch.sh` báo có việc chờ Master (trên monitor và qua Telegram), bạn nói với Master một câu *"Xử lý việc đang chờ"*. Lý do: Master là phiên bạn đang chat, nên không ai khác đánh thức nó được. Coder, Tester thì chạy được khi bạn vắng mặt (chế độ `auto`, xem `SETUP.md` bước 4).
 
 ## 4. Mười bốn yêu cầu và cách đáp ứng
 

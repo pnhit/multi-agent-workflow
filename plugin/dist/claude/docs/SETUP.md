@@ -207,7 +207,7 @@ coder-02      coder   auto      env CLAUDE_CONFIG_DIR=/c/Users/<tên-bạn>/.cla
 tester-02     tester  window    agy --model <model> -i
 tester-03     tester  manual    Antigravity
 ```
-Lệnh mẫu (kiểm tra lại theo phiên bản bạn cài). Lệnh phải **kết thúc bằng tham số nhận lời nhắn**, vì `watch.sh` thêm lời nhắn vào cuối:
+Lệnh mẫu (kiểm tra lại theo phiên bản bạn cài). Lệnh phải **kết thúc bằng tham số nhận lời nhắn**, vì `watch.sh` thêm lời nhắn vào cuối. Tham số có dấu cách thì đặt trong `"…"` hay `'…'`, ví dụ `env "CLAUDE_CONFIG_DIR=/c/Users/Nguyen Van A/.claude-acc2" claude -p …`. Ngoài dấu nháy, `watch.sh` không hiểu cú pháp shell nào khác: `$HOME`, `~`, `;`, `|` được giữ nguyên chữ, nên viết đường dẫn đầy đủ.
 
 | Công cụ | `auto` (chạy ngầm) | `window` (cửa sổ) |
 |---|---|---|
@@ -280,13 +280,16 @@ sh workflow/watch.sh
   ```bash
   sh workflow/watch.sh --resume coder-03
   ```
-- **Giới hạn thời gian chạy** (`--timeout 60`, tính bằng phút): agent `auto` chạy quá lâu thì bị dừng và bạn được báo. Agent kết thúc với lỗi cũng được báo. Trên macOS cần cài `coreutils` để có lệnh `timeout`; không có thì bỏ qua giới hạn này.
+- **Giới hạn thời gian chạy** (`--timeout 60`, tính bằng phút): agent `auto` chạy quá lâu thì bị dừng và bạn được báo.
+- **Thử lại khi lỗi** (`--retry 2`, `--retry-wait 5`): agent `auto` kết thúc với lỗi (hết hạn mức, lỗi mạng…) mà chưa sửa file nào thì được đánh thức lại sau 5 phút, tối đa 2 lần, vẫn tính vào `--max-wakes`. Mỗi lần lỗi bạn đều được báo; hết lượt thì sửa xong chạy `sh workflow/watch.sh --resume <ID>`. Chạy quá giờ thì không thử lại. Trên macOS cần cài `coreutils` để có lệnh `timeout`; không có thì bỏ qua giới hạn này.
 - **Kiểm tra bất thường** mỗi lần quét, kết quả ghi vào mục "Bất thường" của `STATUS.md` và trang monitor, báo Telegram các dòng mới:
   - việc, câu hỏi, lỗi **không ai cầm** (`to: none` mà chưa xong, không còn câu hỏi nào đang mở);
   - `status` và `to` lệch nhau (ví dụ `in_test` mà `to:` là Coder);
   - `to:` trỏ tới ID không có trong `agents.txt`;
   - câu trả lời thiếu dòng `Nguồn:`;
-  - file chờ một agent quá `--stale 24` giờ mà không đổi.
+  - file chờ một agent quá `--stale 24` giờ mà không đổi;
+  - file trao đổi bị ghi trong một worktree thay vì ở thư mục gốc (không ai thấy, nên không ai được đánh thức);
+  - lệnh trong `agents.txt` có dấu nháy chưa đóng.
 
 **Trang monitor** (mở kèm `watch.sh`; muốn chạy riêng thì `node workflow/monitor.js`). Gặp cổng 4300 đang bị monitor cũ của dự án chiếm, nó tự dừng bản cũ rồi chạy bản mới.
 - **Dòng to ở đầu trang:** đỏ "ĐANG CHỜ BẠN" kèm việc cần làm; xanh khi không chờ bạn, ghi agent nào đang chạy (kể cả subagent Master đang gọi) và đang đến lượt ai.
@@ -384,7 +387,7 @@ Một `watch.sh` lo cho mọi tính năng. Phiên mới cũng dùng chung hạn 
 ## 9. Khi một phiên bị dừng
 
 - **Agent `subagent`:** nói với Master *"Tiếp tục"*; Master gọi lại subagent, subagent đọc bàn giao rồi làm tiếp.
-- **Agent `auto`:** không cần làm gì. Lần tới file của nó thay đổi, nó được đánh thức lại. Nếu `STATUS.md` hoặc trang monitor báo *"đã đánh thức nhưng chưa xử lý xong"*, hãy xem log trong `workflow/logs/`. Nếu agent bị **tạm dừng** (đánh thức quá nhiều lần), xem log rồi chạy `sh workflow/watch.sh --resume <ID>`.
+- **Agent `auto`:** không cần làm gì. Phiên kết thúc với lỗi thì `watch.sh` tự thử lại (`--retry`); lần tới file của nó thay đổi, nó cũng được đánh thức lại. Nếu `STATUS.md` hoặc trang monitor báo *"đã đánh thức nhưng chưa xử lý xong"*, hãy xem log trong `workflow/logs/`. Nếu agent bị **tạm dừng** (đánh thức quá nhiều lần), xem log rồi chạy `sh workflow/watch.sh --resume <ID>`.
 - **Master:** mở phiên mới tại thư mục dự án, dán:
   ```text
   Bạn là master-01, làm tiếp phiên cũ đã dừng.

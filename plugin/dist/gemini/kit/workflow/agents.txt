@@ -14,7 +14,8 @@
 #   manual   : watch.sh báo (màn hình và Telegram) và chép sẵn lời nhắn vào clipboard; bạn mở công cụ
 #              rồi dán. Hợp với công cụ chỉ có giao diện, ví dụ ứng dụng Antigravity.
 # Chế độ auto và window cần công cụ AI dòng lệnh (xem SETUP.md, bước 3). Lệnh phải kết thúc bằng tham số
-# nhận lời nhắn, vì watch.sh thêm lời nhắn vào cuối lệnh.
+# nhận lời nhắn, vì watch.sh thêm lời nhắn vào cuối lệnh. Tham số có dấu cách thì đặt trong "…" hay '…';
+# ngoài dấu nháy, watch.sh không hiểu cú pháp shell nào khác ($VAR, ~, ;, | đều là chữ thường).
 #
 # Lệnh mẫu (kiểm tra lại theo phiên bản công cụ bạn cài):
 #   Công cụ         auto (chạy ngầm)                                         window (cửa sổ)
@@ -25,6 +26,7 @@
 #   Xem model của Antigravity: agy models. Thêm --effort low cho việc nhẹ (khảo sát, kiểm tra đơn giản).
 #   Tài khoản Claude thứ hai:
 #     env CLAUDE_CONFIG_DIR=/c/Users/<tên-bạn>/.claude-acc2 claude -p --permission-mode acceptEdits --model sonnet
+#   Đường dẫn có dấu cách:  env "CLAUDE_CONFIG_DIR=/c/Users/Nguyen Van A/.claude-acc2" claude -p …
 #
 # Master: để manual, vì bạn đang chat với Master trong phiên chính. Khi có việc chờ Master, watch.sh báo bạn;
 # bạn nói với Master "Xử lý việc đang chờ".
