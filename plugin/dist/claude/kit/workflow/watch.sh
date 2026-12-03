@@ -37,6 +37,17 @@
 
 set -u
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+# Chạy từ một worktree: workflow/ thật nằm ở thư mục gốc (worktree đầu tiên của `git worktree list`), bản trong worktree
+# là bản cũ không ai ghi vào. Chuyển sang chạy bản ở thư mục gốc. Cùng cách với monitor.js.
+# WATCH_SH_MAIN chặn vòng lặp khi hai đường dẫn cùng một chỗ mà git in khác nhau
+MAIN=$(git worktree list --porcelain 2>/dev/null | awk 'NR == 1 && /^worktree / { p = substr($0, 10) } /^bare$/ { p = "" } /^$/ { exit } END { print p }')
+if [ "${WATCH_SH_MAIN:-}" != 1 ] && [ -n "$MAIN" ] && [ "$MAIN" != "$ROOT" ] && [ -f "$MAIN/workflow/watch.sh" ]; then
+  echo "Đang ở worktree $ROOT: chạy watch.sh ở thư mục gốc $MAIN."
+  export WATCH_SH_MAIN=1
+  cd "$MAIN" && exec sh "$MAIN/workflow/watch.sh" "$@"
+  exit 1
+fi
+unset WATCH_SH_MAIN
 W="$ROOT/workflow"
 RUN="$W/.run"
 LOGS="$W/logs"
@@ -119,14 +130,15 @@ short_files() {
 
 # fm <file> <khoá>: đọc một khoá trong phần đầu file (giữa hai dòng ---).
 # "#" chỉ là chú thích khi có khoảng trắng ở cả hai bên ("status: review  # review | …"), nên "Sửa lỗi #123" giữ nguyên;
-# bỏ một cặp ngoặc "…" hay '…' bao quanh giá trị.
-# Cùng quy tắc với frontmatter() trong monitor.js.
+# bỏ một cặp ngoặc "…" hay '…' bao quanh giá trị; khoá lặp thì lấy dòng đầu. Bỏ \r cuối dòng TRƯỚC khi bỏ chú thích
+# (awk của Git Bash tự bỏ \r, của Linux, macOS thì không). Cùng quy tắc với frontmatter() trong monitor.js
+# (plugin/test/frontmatter.test.mjs kiểm hai bên khớp nhau).
 fm() {
   awk -v k="$2" '
     NR==1 && $0 !~ /^---/ { exit }
     /^---/ { c++; if (c==2) exit; next }
     c==1 && index($0, k ":")==1 {
-      v = substr($0, length(k)+2); sub(/[ \t]#([ \t].*)?$/, "", v); gsub(/^[ \t]+|[ \t\r]+$/, "", v)
+      v = substr($0, length(k)+2); sub(/\r$/, "", v); sub(/[ \t]#([ \t].*)?$/, "", v); gsub(/^[ \t]+|[ \t]+$/, "", v)
       if (length(v) >= 2 && (v ~ /^".*"$/ || v ~ /^\047.*\047$/)) v = substr(v, 2, length(v) - 2)
       print v; exit
     }' "$1"
@@ -160,7 +172,7 @@ scan() {
   [ $# -gt 0 ] || return 0
   awk -v pre="$W/" '
     function val(s, k,   v) {
-      v = substr(s, length(k)+2); sub(/[ \t]#([ \t].*)?$/, "", v); gsub(/^[ \t]+|[ \t\r]+$/, "", v)
+      v = substr(s, length(k)+2); sub(/\r$/, "", v); sub(/[ \t]#([ \t].*)?$/, "", v); gsub(/^[ \t]+|[ \t]+$/, "", v)
       if (length(v) >= 2 && (v ~ /^".*"$/ || v ~ /^\047.*\047$/)) v = substr(v, 2, length(v) - 2)
       return v
     }

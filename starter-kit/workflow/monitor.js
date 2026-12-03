@@ -28,6 +28,17 @@ for (let i = 0; i < argv.length; i++) {
 let ROOT;
 try { ROOT = cp.execSync('git rev-parse --show-toplevel', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); }
 catch { ROOT = process.cwd(); }
+// Mở từ một worktree: workflow/ thật nằm ở thư mục gốc (worktree đầu tiên của `git worktree list`), bản trong worktree
+// là bản cũ không ai ghi vào. Cùng cách với watch.sh
+try {
+  const first = cp.execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'] })
+    .toString().split(/\r?\n\r?\n/)[0].split(/\r?\n/);
+  const main = (first.find(l => l.startsWith('worktree ')) || '').slice(9);
+  if (main && !first.includes('bare') && path.resolve(main) !== path.resolve(ROOT) && fs.existsSync(path.join(main, 'workflow'))) {
+    console.log(`Đang ở worktree ${ROOT}: đọc workflow/ ở thư mục gốc ${main}.`);
+    ROOT = main;
+  }
+} catch {}
 let W = path.join(ROOT, 'workflow');
 let RUNDIR = path.join(W, '.run');
 
@@ -40,8 +51,8 @@ function frontmatter(text) {
     if (/^---/.test(lines[i])) break;
     const m = lines[i].match(/^([A-Za-z_]+):(.*)$/);
     // "#" chỉ là chú thích khi có khoảng trắng ở cả hai bên ("review  # review | …"), nên "Sửa lỗi #123" giữ nguyên;
-    // bỏ một cặp ngoặc bao quanh giá trị. Cùng quy tắc với fm() trong watch.sh.
-    if (m) o[m[1]] = m[2].replace(/\s#(\s.*)?$/, '').trim().replace(/^(["'])(.*)\1$/, '$2');
+    // bỏ một cặp ngoặc bao quanh giá trị; khoá lặp thì lấy dòng đầu. Cùng quy tắc với fm() trong watch.sh.
+    if (m && !(m[1] in o)) o[m[1]] =m[2].replace(/\s#(\s.*)?$/, '').trim().replace(/^(["'])(.*)\1$/, '$2');
   }
   return o;
 }
@@ -303,7 +314,11 @@ function quit() {
 }
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, quit);
 
+// Chỉ nhận Host là localhost hay 127.0.0.1 đúng cổng. Chỉ nghe trên 127.0.0.1 chưa đủ: trang web lạ trỏ tên miền của nó
+// về 127.0.0.1 (DNS rebinding) thì trình duyệt gửi Host là tên miền đó, và trang đó đọc được /api/state (SPEC, câu hỏi, log)
+const hostOk = h => { h = String(h || '').toLowerCase(); return h === 'localhost:' + port || h === '127.0.0.1:' + port; };
 const server = http.createServer((req, res) => {
+  if (!hostOk(req.headers.host)) { res.writeHead(403); return res.end(); }
   const url = req.url.split('?')[0];
   if (req.method === 'POST' && url === '/api/stop') {
     if (req.headers['x-token'] !== TOKEN) { res.writeHead(403); return res.end(); }

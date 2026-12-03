@@ -319,3 +319,23 @@ test('sub.sh: start ghi .sub, end ghi .sub rỗng và một dòng .hist giờ th
     assert.equal(run('start', 'coder-01').status, 1);
   } finally { p.clean(); }
 });
+
+// Chạy watch.sh từ một worktree: bản workflow/ trong worktree là bản cũ, không ai ghi vào. watch.sh phải chuyển sang
+// chạy bản ở thư mục gốc (worktree đầu tiên của git worktree list), trên dữ liệu ở đó
+test('watch.sh trong worktree: chạy bản ở thư mục gốc, trên workflow/ ở thư mục gốc', { skip: NO_SH }, () => {
+  const p = makeProject();
+  try {
+    p.put('workflow/F-001-a/SPEC.md', spec('F-001', 'in_dev', 'master-01'));
+    p.put('workflow/F-001-a/tasks/T-01.md', task('T-01', 'ready', 'coder-01', 'coder-01', 'tester-01'));
+    const wt = path.join(p.top, 'wt');
+    git(p.root, 'worktree', 'add', '-q', '-b', 'x', wt);
+    // bản cũ trong worktree: một việc không ai cầm
+    fs.cpSync(path.join(p.root, 'workflow'), path.join(wt, 'workflow'), { recursive: true });
+    fs.writeFileSync(path.join(wt, 'workflow', 'F-001-a', 'tasks', 'T-01.md'), task('T-01', 'ready', 'none', 'coder-01', 'tester-01'));
+    const r = sh(['workflow/watch.sh', '--lint'], { cwd: wt });
+    const out = r.stdout + r.stderr;
+    assert.equal(r.status, 0, out);
+    assert.match(out, /thư mục gốc/);
+    assert.match(out, /Không có gì bất thường/);
+  } finally { p.clean(); }
+});

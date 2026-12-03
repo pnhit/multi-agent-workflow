@@ -4,10 +4,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -19,19 +20,30 @@ const freePort = () => new Promise((ok, bad) => {
   const s = net.createServer().once('error', bad).listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); });
 });
 
-// Chạy monitor ở thư mục root, chờ /api/state trả lời; trả về { state(), stop() }. stop() chờ tiến trình thoát hẳn:
-// Windows không cho xoá thư mục tạm khi tiến trình còn giữ nó
+// Chạy monitor ở thư mục root, chờ /api/state trả lời; trả về { port, state(), get(), stop() }. stop() chờ tiến trình
+// thoát hẳn: Windows không cho xoá thư mục tạm khi tiến trình còn giữ nó
 async function startMonitor(root) {
   const port = await freePort();
   const child = spawn(process.execPath, [path.join(root, 'workflow', 'monitor.js'), '--port', String(port)], { cwd: root, stdio: 'ignore' });
   const url = `http://127.0.0.1:${port}/api/state`;
   const state = async () => (await fetch(url, { cache: 'no-store' })).json();
+  // get(đường dẫn, Host): gửi đúng header Host muốn thử (fetch không cho đặt Host); null: không gửi Host
+  const get = (p, host) => new Promise((ok, bad) => {
+    const opt = host === null ? { setHost: false } : { headers: { Host: host } };
+    const r = http.request({ host: '127.0.0.1', port, path: p, ...opt }, res => {
+      let body = ''; res.setEncoding('utf8'); res.on('data', c => { body += c; }); res.on('end', () => ok({ status: res.statusCode, body }));
+    });
+    r.on('error', bad); r.end();
+  });
   for (let i = 0; i < 50; i++) {
-    try { await state(); return { state, stop: () => new Promise(ok => { child.once('exit', ok); child.kill(); }) }; } catch { await new Promise(r => setTimeout(r, 100)); }
+    try { await state(); return { port, state, get, stop: () => new Promise(ok => { child.once('exit', ok); child.kill(); }) }; } catch { await new Promise(r => setTimeout(r, 100)); }
   }
   child.kill();
   throw new Error('monitor không lên ở cổng ' + port);
 }
+
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false', ...args],
+  { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
 function makeProject() {
   const top = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-'));
@@ -75,5 +87,65 @@ test('monitor /api/state: chờ bạn không đếm trùng, tính năng huỷ kh
     assert.deepEqual(a['coder-02'].runIn, ['F-002']);
     assert.equal(a['master-01'].nowWait, true);                                   // vẫn đứng chờ ở bàn
     assert.equal(S.features.find(f => f.id === 'F-003').status, 'cancelled');
+  } finally { if (mon) await mon.stop(); p.clean(); }
+});
+
+// DNS rebinding: trang web lạ trỏ tên miền của nó về 127.0.0.1 thì trình duyệt gửi Host là tên miền đó. Chỉ nghe trên
+// 127.0.0.1 không đủ chặn: phải từ chối mọi Host không phải localhost, 127.0.0.1 đúng cổng
+test('monitor: từ chối Host lạ (chống DNS rebinding), nhận localhost và 127.0.0.1 đúng cổng', async () => {
+  const p = makeProject();
+  let mon;
+  try {
+    p.put('F-001-a/SPEC.md', doc({ id: 'F-001', title: 'Bí mật', status: 'acceptance', to: 'owner', master: 'master-01' }, '## Cách thử\nx\n'));
+    mon = await startMonitor(p.root);
+    for (const host of [`localhost:${mon.port}`, `127.0.0.1:${mon.port}`, `LOCALHOST:${mon.port}`]) {
+      assert.equal((await mon.get('/api/state', host)).status, 200, host);
+    }
+    for (const host of ['evil.example', `evil.example:${mon.port}`, `localhost:${mon.port + 1}`, 'localhost', `localhost.evil.example:${mon.port}`, null]) {
+      for (const p2 of ['/api/state', '/']) {
+        const r = await mon.get(p2, host);
+        // thiếu Host: chính Node trả 400 trước khi tới monitor; còn lại là 403 của monitor
+        assert.equal(r.status, host === null ? 400 : 403, `${host} ${p2}`);
+        assert.doesNotMatch(r.body, /Bí mật/);
+      }
+    }
+  } finally { if (mon) await mon.stop(); p.clean(); }
+});
+
+// Trang nằm trong một chuỗi String.raw của monitor.js: lỗi cú pháp JS trong đó không làm monitor.js hỏng, chỉ lộ ra
+// khi mở trình duyệt (trang trắng). Biên dịch thử phần <script> (không chạy)
+test('monitor: JS của trang biên dịch được', async () => {
+  const p = makeProject();
+  let mon;
+  try {
+    mon = await startMonitor(p.root);
+    const r = await mon.get('/', `localhost:${mon.port}`);
+    assert.equal(r.status, 200);
+    const scripts = [...r.body.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+    assert.ok(scripts.length > 0, 'không thấy <script> nào');
+    for (const s of scripts) assert.doesNotThrow(() => new Function(s));
+  } finally { if (mon) await mon.stop(); p.clean(); }
+});
+
+// Mở monitor từ một worktree: phải đọc workflow/ ở thư mục gốc (bản trong worktree là bản cũ, không ai ghi vào)
+test('monitor: chạy trong worktree vẫn đọc workflow/ ở thư mục gốc', async () => {
+  const p = makeProject();
+  let mon;
+  try {
+    fs.writeFileSync(path.join(p.root, '.gitignore'), 'workflow/\n');
+    git(p.root, 'init', '-q', '-b', 'main');
+    git(p.root, 'add', '-A');
+    git(p.root, 'commit', '-q', '-m', 'init');
+    const wt = path.join(p.root, '..', 'wt');
+    git(p.root, 'worktree', 'add', '-q', '-b', 'x', wt);
+    p.put('F-001-goc/SPEC.md', doc({ id: 'F-001', title: 'Ở gốc', status: 'in_dev', to: 'none', master: 'master-01' }));
+    // bản cũ trong worktree
+    fs.mkdirSync(path.join(wt, 'workflow', 'F-009-cu'), { recursive: true });
+    for (const f of ['monitor.js', 'agents.txt']) fs.copyFileSync(path.join(p.root, 'workflow', f), path.join(wt, 'workflow', f));
+    fs.writeFileSync(path.join(wt, 'workflow', 'F-009-cu', 'SPEC.md'), doc({ id: 'F-009', title: 'Cũ', status: 'in_dev', to: 'none', master: 'master-01' }));
+    mon = await startMonitor(wt);
+    const S = await mon.state();
+    assert.deepEqual(S.features.map(f => f.id), ['F-001']);
+    assert.equal(S.project, 'p');
   } finally { if (mon) await mon.stop(); p.clean(); }
 });
