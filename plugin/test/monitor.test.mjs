@@ -49,7 +49,7 @@ function makeProject() {
   const top = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-'));
   const root = path.join(top, 'p');
   fs.mkdirSync(path.join(root, 'workflow', '.run'), { recursive: true });
-  for (const f of ['monitor.js', 'monitor-page.html', 'agents.txt']) fs.copyFileSync(path.join(KIT, 'workflow', f), path.join(root, 'workflow', f));
+  for (const f of ['monitor.js', 'monitor', 'agents.txt']) fs.cpSync(path.join(KIT, 'workflow', f), path.join(root, 'workflow', f), { recursive: true });
   const put = (rel, text) => { const f = path.join(root, 'workflow', rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
   return { root, put, clean: () => fs.rmSync(top, { recursive: true, force: true }) };
 }
@@ -148,39 +148,54 @@ test('monitor: từ chối Host lạ (chống DNS rebinding), nhận localhost v
   } finally { if (mon) await mon.stop(); p.clean(); }
 });
 
-// Trang (monitor-page.html) chỉ chạy trong trình duyệt: lỗi cú pháp JS trong đó không làm monitor.js hỏng, chỉ lộ ra
-// khi mở trang (trang trắng). Biên dịch thử phần <script> (không chạy)
-test('monitor: JS của trang biên dịch được', async () => {
+// Trang (workflow/monitor/) chỉ chạy trong trình duyệt: lỗi cú pháp JS trong đó không làm monitor.js hỏng, chỉ lộ ra
+// khi mở trang (trang trắng). Mọi file index.html nạp phải được phục vụ, đúng kiểu; biên dịch thử từng file (không chạy)
+test('monitor: mọi file trang được phục vụ, JS biên dịch được, không ra ngoài thư mục trang', async () => {
   const p = makeProject();
   let mon;
   try {
     mon = await startMonitor(p.root);
-    const r = await mon.get('/', `localhost:${mon.port}`);
+    const host = `localhost:${mon.port}`;
+    const r = await mon.get('/', host);
     assert.equal(r.status, 200);
-    const scripts = [...r.body.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-    assert.ok(scripts.length > 0, 'không thấy <script> nào');
-    for (const s of scripts) assert.doesNotThrow(() => new Function(s));
+    const css = [...r.body.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map(m => m[1]);
+    const js = [...r.body.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
+    assert.ok(css.length && js.length > 1, 'không thấy file css, js nào');
+    assert.equal(js[js.length - 1], 'main.js');                       // main.js khởi động, phải nạp cuối
+    assert.ok(!/<script>/.test(r.body), 'còn script viết thẳng trong index.html');
+    for (const f of css) assert.equal((await mon.get('/' + f, host)).status, 200, f);
+    for (const f of js) {
+      const s = await mon.get('/' + f, host);
+      assert.equal(s.status, 200, f);
+      assert.doesNotThrow(() => new Function(s.body), f);
+    }
+    for (const bad of ['/../monitor.js', '/%2e%2e/agents.txt', '/agents.txt', '/monitor.js', '/x.js', '/CORE.JS'])
+      assert.equal((await mon.get(bad, host)).status, 404, bad);
   } finally { if (mon) await mon.stop(); p.clean(); }
 });
 
 // Trang tách khỏi monitor.js: sửa trang thì monitor đang chạy phục vụ bản mới và đổi v (tab đang mở tự tải lại);
-// thiếu file trang thì / báo rõ cách sửa, /api/state vẫn chạy (watch.sh dùng nó để biết monitor còn sống)
-test('monitor: sửa monitor-page.html thì thấy ngay, v đổi; thiếu file trang thì báo rõ, /api/state vẫn chạy', async () => {
+// thiếu thư mục trang thì / báo rõ cách sửa, /api/state vẫn chạy (watch.sh dùng nó để biết monitor còn sống)
+test('monitor: sửa file trang thì thấy ngay, v đổi; thiếu thư mục trang thì báo rõ, /api/state vẫn chạy', async () => {
   const p = makeProject();
   let mon;
   try {
-    const pf = path.join(p.root, 'workflow', 'monitor-page.html');
+    const dir = path.join(p.root, 'workflow', 'monitor'), pf = path.join(dir, 'index.html'), jf = path.join(dir, 'pets.js');
     mon = await startMonitor(p.root);
     const v1 = (await mon.state()).v;
     assert.match(v1, /^[0-9a-f]{12}$/);
     fs.writeFileSync(pf, fs.readFileSync(pf, 'utf8').replace('<title>', '<title>ĐÃ SỬA '));
     await new Promise(r => setTimeout(r, 1100));                        // quá 1 giây /api/state dùng chung
     assert.match((await mon.get('/', `localhost:${mon.port}`)).body, /<title>ĐÃ SỬA /);
-    assert.notEqual((await mon.state()).v, v1);
-    fs.rmSync(pf);
+    const v2 = (await mon.state()).v;
+    assert.notEqual(v2, v1);
+    fs.appendFileSync(jf, '\n// sửa\n');                                 // sửa một file JS cũng đổi v
+    await new Promise(r => setTimeout(r, 1100));
+    assert.notEqual((await mon.state()).v, v2);
+    fs.rmSync(dir, { recursive: true });
     const r = await mon.get('/', `localhost:${mon.port}`);
     assert.equal(r.status, 500);
-    assert.match(r.body, /Thiếu workflow\/monitor-page\.html.*\/workflow:upgrade/);
+    assert.match(r.body, /Thiếu workflow\/monitor\/.*\/workflow:upgrade/);
     await new Promise(r => setTimeout(r, 1100));
     assert.ok(Array.isArray((await mon.state()).agents));
   } finally { if (mon) await mon.stop(); p.clean(); }
@@ -200,7 +215,7 @@ test('monitor: chạy trong worktree vẫn đọc workflow/ ở thư mục gốc
     p.put('F-001-goc/SPEC.md', doc({ id: 'F-001', title: 'Ở gốc', status: 'in_dev', to: 'none', master: 'master-01' }));
     // bản cũ trong worktree
     fs.mkdirSync(path.join(wt, 'workflow', 'F-009-cu'), { recursive: true });
-    for (const f of ['monitor.js', 'monitor-page.html', 'agents.txt']) fs.copyFileSync(path.join(p.root, 'workflow', f), path.join(wt, 'workflow', f));
+    for (const f of ['monitor.js', 'monitor', 'agents.txt']) fs.cpSync(path.join(p.root, 'workflow', f), path.join(wt, 'workflow', f), { recursive: true });
     fs.writeFileSync(path.join(wt, 'workflow', 'F-009-cu', 'SPEC.md'), doc({ id: 'F-009', title: 'Cũ', status: 'in_dev', to: 'none', master: 'master-01' }));
     mon = await startMonitor(wt);
     const S = await mon.state();

@@ -43,7 +43,7 @@ workflow/
   project.conf             nhánh chính, cách giao tính năng (gộp ở máy hay MR), workflow có lên git không
   roles/                   việc riêng của từng vai: master.md, coder.md, tester.md
   watch.sh                 theo dõi file, đánh thức agent, sinh STATUS.md
-  monitor.js               trang theo dõi local (máy chủ); monitor-page.html: phần trang của nó
+  monitor.js, monitor/     trang theo dõi local: máy chủ và các file của trang
   notify.sh                gửi Telegram
   sub.sh                   Master gọi khi gọi subagent: ghi agent đang chạy (.run/<ID>.sub) và lịch sử (.run/<ID>.hist)
   hooks/                   hook git chặn push thẳng lên nhánh chính (pre-push) và script cài (install.sh);

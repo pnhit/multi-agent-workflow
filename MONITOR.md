@@ -48,9 +48,10 @@ Chạy `sh workflow/watch.sh` (tự mở kèm monitor; cần Node.js 18 trở l�
 - **Trời theo giờ thật của máy:** ngày nắng, chiều tà màu cam, đêm có trăng sao và đèn tường sáng. Xem thử giờ khác: thêm `?gio=21` vào địa chỉ trang.
 - **Mùa lễ** (tự đổi theo ngày): tháng 12 có cây thông, dây đèn, tuyết, cuối tháng ai cũng đội mũ Noel; dịp Tết có cây đào, cây mai, đèn lồng, băng rôn. Xem thử: `?mua=noel` hay `?mua=tet`.
 
-## 4. Hai file của monitor
+## 4. Các file của monitor
 
 - `workflow/monitor.js`: máy chủ. Đọc `workflow/` (cùng các file `watch.sh` đọc), trả `/api/state`, phục vụ trang.
-- `workflow/monitor-page.html`: trang (HTML, CSS, JS vẽ văn phòng). Sửa file này thì tab đang mở tự tải lại, không cần khởi động lại monitor. Thiếu file này thì trang báo lỗi và chỉ cách chép lại bộ khởi đầu; `/api/state` vẫn chạy.
+- `workflow/monitor/`: trang. `index.html` và `style.css`; JS chia theo phần: `core.js` (phần chung), `props.js` (đồ vật, phòng chờ), `people.js` (nhân vật, bàn ghế), `scene.js` (dựng văn phòng), `pets.js` (chó, mèo, chuột, tên trộm), `fx.js` (ăn mừng, bấm đồ vật), `games.js` (bi lắc, bóng bàn), `ui.js` (các khu chữ: Cần bạn, file, chi tiết), `main.js` (khởi động, nạp cuối).
+- Sửa một file trong `monitor/` thì tab đang mở tự tải lại, không cần khởi động lại monitor. Thiếu thư mục này thì trang báo lỗi và chỉ cách chép lại bộ khởi đầu; `/api/state` vẫn chạy.
 
 **Sau này:** chat với Master và bấm duyệt ngay trên trang (ý tưởng ban đầu trong `archive/ag/specs/phase-3.md`, bản phác trong `archive/ag/internal/mockups/`).

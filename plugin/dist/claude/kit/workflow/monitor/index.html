@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Văn phòng agent</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body><main>
+<header class="pix" data-key="header"><h1 id="proj">VĂN PHÒNG AGENT</h1><span class="sp"></span>
+<span class="badge" id="bFeat"></span><span class="badge" id="bRun"></span><span class="badge warn" id="bNeed"></span><span class="badge" id="bWatch"></span><span class="badge" id="bConn">…</span><button type="button" class="badge" id="bHelp" aria-expanded="false" aria-controls="help">❔ CHÚ THÍCH</button></header>
+<section class="pix banner" id="banner" data-key="banner" hidden tabindex="0" role="button"></section>
+<section class="pix need" id="needBox" data-key="needBox"><h2>Cần bạn</h2><div id="need"></div></section>
+<section class="pix scene" data-key="scene" aria-label="Văn phòng: mỗi tính năng một dãy bàn">
+<svg id="office" role="img" aria-label="Văn phòng agent"></svg>
+<svg id="walk" aria-hidden="true"></svg>
+<svg id="pets" aria-hidden="true"></svg>
+</section>
+<section class="pix" id="filesBox" data-key="filesBox"><h2>File của từng tính năng</h2><div id="files"></div></section>
+<p class="muted">Trang chỉ đọc, tự làm mới 3 giây một lần. Bấm vào nhân vật để xem chi tiết. Trả lời và duyệt: nói với Master.</p>
+</main>
+<section class="pix" id="detail" aria-live="polite"></section>
+<section class="pix" id="help" hidden aria-label="Chú thích văn phòng"><button type="button" id="helpClose">Đóng</button><h2>Chú thích</h2><div id="legend"></div></section>
+<script src="core.js"></script>
+<script src="props.js"></script>
+<script src="people.js"></script>
+<script src="scene.js"></script>
+<script src="pets.js"></script>
+<script src="fx.js"></script>
+<script src="games.js"></script>
+<script src="ui.js"></script>
+<script src="main.js"></script>
+</body></html>

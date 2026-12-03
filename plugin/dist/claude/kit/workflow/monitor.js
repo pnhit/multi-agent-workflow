@@ -5,7 +5,7 @@
 //         node workflow/monitor.js --port 5000
 //         (thường không cần chạy riêng: sh workflow/watch.sh tự mở kèm monitor)
 //         node workflow/monitor.js --demo --port 4321   xem thử giao diện với dữ liệu giả (không đụng dự án)
-// Cần:    Node.js 18 trở lên. Không cần cài thư viện nào. Trang nằm ở monitor-page.html cạnh file này.
+// Cần:    Node.js 18 trở lên. Không cần cài thư viện nào. Trang nằm ở thư mục monitor/ cạnh file này.
 //
 // Trang đọc đúng các file mà watch.sh đọc: workflow/agents.txt, workflow/F-*/SPEC.md,
 // tasks/, questions/, bugs/, và log trong workflow/logs/. Không bao giờ đọc .env.
@@ -384,14 +384,18 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(body);
   }
-  if (url === '/' || url === '/index.html') {
-    const { html } = page();
-    if (!html) {
+  // Trang: index.html, style.css và các file .js trong monitor/ (chỉ tên đơn giản, không ra ngoài thư mục)
+  const name = url === '/' ? 'index.html' : url.slice(1);
+  if (PAGE_NAME.test(name)) {
+    const p = page();
+    if (!p.files.has('index.html')) {
       res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
-      return res.end('Thiếu workflow/monitor-page.html (trang của monitor), cần nằm cạnh monitor.js. Chép lại bộ khởi đầu: /workflow:upgrade (hay node <plugin>/scripts/kit.mjs upgrade).');
+      return res.end('Thiếu workflow/monitor/ (trang của monitor), cần nằm cạnh monitor.js. Chép lại bộ khởi đầu: /workflow:upgrade (hay node <plugin>/scripts/kit.mjs upgrade).');
     }
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-    return res.end(html);
+    if (p.files.has(name)) {
+      res.writeHead(200, { 'Content-Type': TYPES[name.split('.').pop()] + '; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(p.files.get(name));
+    }
   }
   res.writeHead(404); res.end('Không có');
 });
@@ -422,18 +426,23 @@ server.listen(port, '127.0.0.1', () => {
 });
 
 // ---------- Trang ----------
-// Trang (HTML, CSS, JS vẽ văn phòng) nằm ở monitor-page.html cạnh file này. Đọc lại khi file đổi (giờ sửa, cỡ): sửa
-// trang không cần mở lại monitor. v: phiên bản trang; tab đang mở thấy v khác (trang hay monitor.js đổi) thì tự tải lại
-const PAGE_FILE = path.join(__dirname, 'monitor-page.html');
+// Trang ở thư mục monitor/ cạnh file này: index.html, style.css, các file .js (vẽ văn phòng, thú cưng, trò chơi…).
+// Đọc lại khi một file trong đó đổi (giờ sửa, cỡ): sửa trang không cần mở lại monitor. v: phiên bản trang; tab đang mở
+// thấy v khác (trang hay monitor.js đổi) thì tự tải lại
+const PAGE_DIR = path.join(__dirname, 'monitor');
+const PAGE_NAME = /^[a-z0-9-]+\.(html|css|js)$/;
+const TYPES = { html: 'text/html', css: 'text/css', js: 'text/javascript' };
 const SELF_V = crypto.createHash('sha1').update(read(__filename)).digest('hex');
-let PAGE = { key: '', html: '', v: '' };
+let PAGE = { key: null, files: new Map(), v: '' };
 function page() {
-  let st; try { st = fs.statSync(PAGE_FILE); } catch { return { html: '', v: 'thiếu' }; }
-  const key = st.mtimeMs + ':' + st.size;
+  let names = [];
+  try { names = fs.readdirSync(PAGE_DIR).filter(n => PAGE_NAME.test(n)).sort(); } catch {}
+  const key = names.map(n => { try { const st = fs.statSync(path.join(PAGE_DIR, n)); return n + ':' + st.mtimeMs + ':' + st.size; } catch { return n; } }).join('|');
   if (key !== PAGE.key) {
-    const html = read(PAGE_FILE);
-    PAGE = { key, html, v: crypto.createHash('sha1').update(SELF_V).update(html).digest('hex').slice(0, 12) };
+    const files = new Map(), h = crypto.createHash('sha1').update(SELF_V);
+    for (const n of names) { const t = read(path.join(PAGE_DIR, n)); files.set(n, t); h.update(n + '\0' + t + '\0'); }
+    PAGE = { key, files, v: files.has('index.html') ? h.digest('hex').slice(0, 12) : 'thiếu' };
   }
   return PAGE;
 }
-if (!page().html) console.error('Thiếu ' + PAGE_FILE + ': trang không mở được (/api/state vẫn chạy). Chép lại bộ khởi đầu: /workflow:upgrade');
+if (!page().files.has('index.html')) console.error('Thiếu ' + PAGE_DIR + ': trang không mở được (/api/state vẫn chạy). Chép lại bộ khởi đầu: /workflow:upgrade');
