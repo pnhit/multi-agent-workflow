@@ -90,6 +90,42 @@ test('monitor /api/state: chờ bạn không đếm trùng, tính năng huỷ kh
   } finally { if (mon) await mon.stop(); p.clean(); }
 });
 
+// monitor nhớ file theo (giờ sửa, cỡ) và đọc phần cuối của log: sửa file thì lần hỏi sau phải thấy, file xoá thì mất,
+// log lớn chỉ lấy vài dòng cuối mà vẫn nhận ra "[kết thúc"
+test('monitor: file đổi thì thấy ngay lần hỏi sau; log lớn chỉ lấy phần cuối, log mới nhất của đúng agent', async () => {
+  const p = makeProject();
+  let mon;
+  try {
+    p.put('F-001-a/SPEC.md', doc({ id: 'F-001', title: 'A', status: 'in_dev', to: 'none', master: 'master-01' }));
+    p.put('F-001-a/tasks/T-01.md', doc({ id: 'T-01', title: 'cũ', status: 'ready', to: 'coder-01', assignee: 'coder-01', tester: 'tester-01' }));
+    p.put('F-001-a/tasks/T-02.md', doc({ id: 'T-02', title: 'sẽ xoá', status: 'ready', to: 'coder-02', assignee: 'coder-02', tester: 'tester-01' }));
+    p.put('logs/20261201-090000-coder-01.log', 'cũ\n[kết thúc, mã 0]\n');
+    p.put('logs/20261202-090000-coder-01.log', 'dòng đầu\n' + 'xxxxxxxxxx\n'.repeat(200000) + 'dòng áp chót\n[kết thúc, mã 0]\n');
+    p.put('logs/20261203-090000-x-coder-01.log', 'của agent khác\n');  // agent "x-coder-01" (không khai): không nhầm sang coder-01
+    p.put('logs/20261203-090000-coder-02.log', 'đang chạy\n');
+    p.put('.run/coder-02.pid', '1\n');
+    mon = await startMonitor(p.root);
+    let S = await mon.state();
+    const ag = id => S.agents.find(a => a.id === id);
+    assert.equal(ag('coder-01').lastLog.name, '20261202-090000-coder-01.log');
+    assert.equal(ag('coder-01').lastLog.finished, true);
+    assert.equal(ag('coder-01').lastLog.tail.split('\n').length, 15);
+    assert.match(ag('coder-01').lastLog.tail, /dòng áp chót\n\[kết thúc, mã 0\]$/);
+    assert.equal(ag('coder-02').running, true);
+
+    // đổi nội dung (cùng cỡ file) và xoá một file: lần hỏi sau (quá 1 giây dùng chung) phải thấy
+    const t1 = path.join(p.root, 'workflow', 'F-001-a', 'tasks', 'T-01.md');
+    fs.writeFileSync(t1, fs.readFileSync(t1, 'utf8').replace('title: cũ', 'title: ơi').replace('to: coder-01', 'to: coder-03'));
+    const later = new Date(Date.now() + 5000); fs.utimesSync(t1, later, later);
+    fs.rmSync(path.join(p.root, 'workflow', 'F-001-a', 'tasks', 'T-02.md'));
+    await new Promise(r => setTimeout(r, 1100));
+    S = await mon.state();
+    const items = S.features[0].items.map(i => `${i.file}|${i.title}|${i.to}`);
+    assert.deepEqual(items, ['SPEC.md|A|none', 'tasks/T-01.md|ơi|coder-03']);
+    assert.deepEqual(ag('coder-03').pending, ['F-001-a/tasks/T-01.md']);
+  } finally { if (mon) await mon.stop(); p.clean(); }
+});
+
 // DNS rebinding: trang web lạ trỏ tên miền của nó về 127.0.0.1 thì trình duyệt gửi Host là tên miền đó. Chỉ nghe trên
 // 127.0.0.1 không đủ chặn: phải từ chối mọi Host không phải localhost, 127.0.0.1 đúng cổng
 test('monitor: từ chối Host lạ (chống DNS rebinding), nhận localhost và 127.0.0.1 đúng cổng', async () => {

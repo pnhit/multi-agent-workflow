@@ -150,6 +150,40 @@ test('watch.sh --lint: Tester cùng model với Coder (cả chuỗi depends_on);
   } finally { p.clean(); }
 });
 
+test('watch.sh --lint: chờ quá lâu, câu hỏi đang mở chặn việc, test-plan, câu hỏi và lỗi không ai cầm, tính năng xong bỏ qua', { skip: NO_SH }, () => {
+  const p = makeProject();
+  try {
+    fs.appendFileSync(path.join(p.root, 'workflow', 'agents.txt'), 'coder-04      coder   subagent  coder-pro\n');
+    p.put('workflow/F-001-a/SPEC.md', spec('F-001', 'in_dev', 'master-01'));
+    p.put('workflow/F-001-a/tasks/T-01.md', task('T-01', 'ready', 'none', 'coder-01', 'tester-01', { blocked_by: '["D-01"]' }));  // D-01-… còn mở: không báo
+    p.put('workflow/F-001-a/tasks/T-02.md', task('T-02', 'ready', 'none', 'coder-01', 'tester-01', { blocked_by: '[D-02]' }));    // D-02 đã đóng: báo
+    p.put('workflow/F-001-a/tasks/T-03.md', task('T-03', 'reviewed', 'none', 'coder-01', 'tester-01', { kind: 'test-plan' }));
+    // depends_on viết liền không dấu cách: vẫn là hai việc (coder-04 opus, tester-01 opus)
+    p.put('workflow/F-001-a/tasks/T-04.md', task('T-04', 'review', 'none', 'coder-01', 'tester-01', { depends_on: '[T-05,T-06]', blocked_by: '["D-01"]' }));
+    p.put('workflow/F-001-a/tasks/T-05.md', task('T-05', 'done', 'none', 'coder-01', 'tester-02'));
+    p.put('workflow/F-001-a/tasks/T-06.md', task('T-06', 'done', 'none', 'coder-04', 'tester-02'));
+    p.put('workflow/F-001-a/questions/D-01-lau.md', doc({ id: 'D-01', title: 'q', from: 'coder-01', to: 'none', status: 'open', task: 'T-01' }));
+    p.put('workflow/F-001-a/questions/D-02.md', doc({ id: 'D-02', title: 'q', from: 'coder-01', to: 'none', status: 'closed', task: 'T-02' }, '> **Nguồn**: SPEC mục 2\n'));
+    p.put('workflow/F-001-a/bugs/B-01.md', doc({ id: 'B-01', title: 'b', task: 'T-01', from: 'tester-01', to: 'none', status: 'fixed' }));
+    p.put('workflow/F-001-a/bugs/B-02.md', doc({ id: 'B-02', title: 'b', task: 'T-01', from: 'tester-01', to: 'coder-01', status: 'open' }));
+    const old = new Date(Date.now() - 30 * 3600e3);
+    fs.utimesSync(path.join(p.root, 'workflow', 'F-001-a', 'bugs', 'B-02.md'), old, old);
+    // tính năng đã xong (SPEC không có dòng --- đóng): không kiểm gì trong đó
+    p.put('workflow/F-002-b/SPEC.md', '---\nid: F-002\nstatus: done\nmaster: master-01\n');
+    p.put('workflow/F-002-b/tasks/T-01.md', task('T-01', 'ready', 'ghost', 'coder-01', 'tester-01'));
+    const { code, out } = lint(p.root);
+    assert.equal(code, 1, out);
+    const lines = out.split('\n').filter(l => l.startsWith('- ')).sort();
+    assert.deepEqual(lines, [
+      '- `F-001-a/bugs/B-01.md`: lỗi fixed mà to: none, không ai cầm',
+      '- `F-001-a/bugs/B-02.md`: chờ coder-01 đã hơn 24 giờ mà không đổi',
+      '- `F-001-a/questions/D-01-lau.md`: câu hỏi open mà to: none, không ai cầm',
+      '- `F-001-a/tasks/T-02.md`: không ai cầm (status: ready, to: none, không còn câu hỏi nào đang mở)',
+      '- `F-001-a/tasks/T-04.md`: tester: tester-01 cùng model (opus) với Coder coder-04. Tester không được cùng model với Coder: chọn Tester khác, hay nhờ chủ dự án thêm một agent khác model vào agents.txt',
+    ], out);
+  } finally { p.clean(); }
+});
+
 test('watch.sh --lint: dò MR đã merge (merge commit, squash nhiều commit, chỉ còn nhánh xa), việc treo, .now cũ', { skip: NO_SH }, () => {
   const p = makeProject({ delivery: 'mr', origin: true });
   const r = p.root;
@@ -337,5 +371,27 @@ test('watch.sh trong worktree: chạy bản ở thư mục gốc, trên workflow
     assert.equal(r.status, 0, out);
     assert.match(out, /thư mục gốc/);
     assert.match(out, /Không có gì bất thường/);
+  } finally { p.clean(); }
+});
+
+test('watch.sh --keep-logs: đánh thức agent thì xoá log cũ của nó, chỉ giữ N log mới nhất; không đụng log agent khác', { skip: NO_SH }, async () => {
+  const p = makeProject();
+  try {
+    fs.appendFileSync(path.join(p.root, 'workflow', 'agents.txt'), 'coder-09      coder   auto      echo\n');
+    p.put('workflow/F-001-a/SPEC.md', spec('F-001', 'in_dev', 'master-01'));
+    p.put('workflow/F-001-a/tasks/T-01.md', task('T-01', 'ready', 'coder-09', 'coder-09', 'tester-01'));
+    const logs = path.join(p.root, 'workflow', 'logs');
+    const old = ['20261101-080000', '20261102-080000', '20261103-080000', '20261104-080000', '20261105-080000'].map(t => `${t}-coder-09.log`);
+    const others = ['20261101-080000-x-coder-09.log', '20261101-080000-coder-099.log', 'ghi-chu-coder-09.log'];
+    for (const n of [...old, ...others]) p.put(`workflow/logs/${n}`, 'x\n');
+    const r = sh(['workflow/watch.sh', '--once', '--keep-logs', '3'], { cwd: p.root });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    // log mới do tiến trình nền ghi: chờ nó xong
+    const mine = () => fs.readdirSync(logs).filter(n => /^\d{8}-\d{6}-coder-09\.log$/.test(n)).sort();
+    for (let i = 0; i < 50 && !mine().some(n => !old.includes(n) && /\[kết thúc/.test(fs.readFileSync(path.join(logs, n), 'utf8'))); i++) await new Promise(ok => setTimeout(ok, 100));
+    const left = mine();
+    assert.equal(left.length, 3, left.join(' '));
+    assert.deepEqual(left.slice(0, 2), old.slice(3));
+    for (const n of others) assert.ok(fs.existsSync(path.join(logs, n)), n);
   } finally { p.clean(); }
 });

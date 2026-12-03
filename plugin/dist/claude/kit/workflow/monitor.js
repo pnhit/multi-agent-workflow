@@ -76,6 +76,31 @@ function sections(text, re) {
 const bodyOf = text => text.replace(/^---[\s\S]*?\n---[^\n]*\n?/, '').trim().slice(0, 2000);
 const read = f => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
 const isDir = d => { try { return fs.statSync(d).isDirectory(); } catch { return false; } };
+// File trao đổi nhớ theo (giờ sửa, cỡ): trang hỏi 3 giây một lần mà phần lớn file không đổi, nhất là của tính năng đã
+// xong. Chỉ còn một lần stat mỗi file thay vì đọc và phân tích lại. GEN: lượt đọc; file không gặp lại thì bỏ khỏi bộ nhớ
+const CACHE = new Map();
+let GEN = 0;
+function readC(f) {
+  let st; try { st = fs.statSync(f); } catch { return { text: '', mtimeMs: 0, fm: {} }; }
+  const c = CACHE.get(f);
+  if (c && c.mtimeMs === st.mtimeMs && c.size === st.size) { c.gen = GEN; return c; }
+  const text = read(f), e = { text, mtimeMs: st.mtimeMs, size: st.size, gen: GEN, fm: frontmatter(text) };
+  CACHE.set(f, e);
+  return e;
+}
+function cacheSweep() { for (const [k, v] of CACHE) if (v.gen !== GEN) CACHE.delete(k); }
+// Phần cuối file (tối đa n byte), bỏ dòng đầu bị cắt dở: log có thể vài MB mà chỉ cần vài dòng cuối
+function tail(f, n) {
+  let fd;
+  try {
+    fd = fs.openSync(f, 'r');
+    const size = fs.fstatSync(fd).size, len = Math.min(n, size), buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, size - len);
+    let s = buf.toString('utf8');
+    if (len < size) s = s.slice(s.indexOf('\n') + 1);
+    return s;
+  } catch { return ''; } finally { if (fd !== undefined) fs.closeSync(fd); }
+}
 
 // ---------- Xem thử (--demo): dữ liệu giả trong một thư mục tạm, không đọc hay ghi gì của dự án ----------
 // Đi qua đủ các trạng thái, mỗi 9 giây một cảnh: agent được gọi đi từ cây nước vào bàn, tính năng xong
@@ -153,39 +178,53 @@ function readAgents() {
     .map(l => { const p = l.split(/\s+/); return { id: p[0], role: p[1] || '', mode: p[2] || '', note: p.slice(3).join(' ') }; });
 }
 
-function lastLog(id) {
-  const d = path.join(W, 'logs');
-  if (!isDir(d)) return null;
-  const names = fs.readdirSync(d).filter(n => n.endsWith('-' + id + '.log')).sort();
-  if (!names.length) return null;
-  const name = names[names.length - 1];
-  const text = read(path.join(d, name));
+// Log mới nhất của mỗi agent: tên "<ngày>-<giờ>-<ID>.log", tên lớn nhất là mới nhất. Liệt kê logs/ một lần cho mọi agent
+function latestLogs(ids) {
+  const out = new Map();
+  let names = [];
+  try { names = fs.readdirSync(path.join(W, 'logs')); } catch { return out; }
+  const known = new Set(ids), ends = ids.map(id => [id, '-' + id + '.log']);
+  const keep = (id, n) => { if (!out.has(id) || n > out.get(id)) out.set(id, n); };
+  for (const n of names) {
+    // tên do watch.sh đặt: ID là đúng phần sau giờ ("…-x-coder-01.log" là của x-coder-01, không phải coder-01)
+    const m = n.match(/^\d{8}-\d{6}-(.+)\.log$/);
+    if (m) { if (known.has(m[1])) keep(m[1], n); continue; }
+    for (const [id, e] of ends) if (n.endsWith(e)) keep(id, n);
+  }
+  return out;
+}
+function lastLog(name) {
+  if (!name) return null;
+  const f = path.join(W, 'logs', name);
+  // "[kết thúc, mã …]" luôn là dòng cuối do watch.sh ghi thêm: đọc phần cuối là đủ
+  const text = tail(f, 16384);
   const finished = /\[kết thúc/.test(text);
   const lines = text.trimEnd().split(/\r?\n/);
-  let mtime = null; try { mtime = fs.statSync(path.join(d, name)).mtime.toISOString(); } catch {}
+  let mtime = null; try { mtime = fs.statSync(f).mtime.toISOString(); } catch {}
   return { name, finished, mtime, tail: lines.slice(-15).join('\n') };
 }
 
 function readFeatures() {
-  if (!isDir(W)) return [];
-  return fs.readdirSync(W).filter(n => /^F-\d+/.test(n) && isDir(path.join(W, n))).sort().map(dir => {
+  let ents;
+  try { ents = fs.readdirSync(W, { withFileTypes: true }); } catch { return []; }
+  return ents.filter(e => /^F-\d+/.test(e.name) && (e.isDirectory() || (e.isSymbolicLink() && isDir(path.join(W, e.name)))))
+    .map(e => e.name).sort().map(dir => {
     const fd = path.join(W, dir);
-    const specText = read(path.join(fd, 'SPEC.md'));
-    const s = frontmatter(specText);
+    const sp = readC(path.join(fd, 'SPEC.md'));
+    const s = sp.fm;
     const items = [];
     // at: lần sửa file cuối (ms), để monitor tính "chờ bạn đã bao lâu"
-    const mtimeOf = rel => { try { return fs.statSync(path.join(fd, rel)).mtimeMs; } catch { return 0; } };
-    const add = (rel, m, kind, text) => items.push({
+    const add = (rel, e, kind) => { const m = e.fm; items.push({
       path: dir + '/' + rel, file: rel, kind, id: m.id || rel, title: m.title || '', status: m.status || '',
-      to: m.to || 'none', assignee: m.assignee || '', tester: m.tester || '', from: m.from || '', at: mtimeOf(rel),
+      to: m.to || 'none', assignee: m.assignee || '', tester: m.tester || '', from: m.from || '', at: e.mtimeMs,
       // Chỉ kèm nội dung khi file đang chờ chủ dự án
-      sections: m.to !== 'owner' ? [] : kind === 'spec' ? sections(text, /cách thử|báo cáo/i) : [{ title: 'Nội dung', text: bodyOf(text) }],
-    });
-    if (specText) add('SPEC.md', s, 'spec', specText);
+      sections: m.to !== 'owner' ? [] : kind === 'spec' ? sections(e.text, /cách thử|báo cáo/i) : [{ title: 'Nội dung', text: bodyOf(e.text) }],
+    }); };
+    if (sp.text) add('SPEC.md', sp, 'spec');
     for (const sub of ['tasks', 'questions', 'bugs']) {
-      const sd = path.join(fd, sub);
-      if (!isDir(sd)) continue;
-      for (const n of fs.readdirSync(sd).filter(n => n.endsWith('.md')).sort()) { const t = read(path.join(sd, n)); add(sub + '/' + n, frontmatter(t), sub, t); }
+      let names;
+      try { names = fs.readdirSync(path.join(fd, sub)); } catch { continue; }
+      for (const n of names.filter(n => n.endsWith('.md')).sort()) add(sub + '/' + n, readC(path.join(fd, sub, n)), sub);
     }
     return { dir, id: s.id || dir.split('-').slice(0, 2).join('-'), title: s.title || dir, status: s.status || '', to: s.to || 'none', master: s.master || '', lane: s.lane || '', items };
   });
@@ -220,6 +259,18 @@ function readWatch() {
   return { state: 'never' };
 }
 
+// Nhiều tab (hay nhiều máy khách) cùng hỏi trong 1 giây thì dùng chung một kết quả, khỏi đọc lại cả thư mục
+let LAST = { at: 0, body: '' };
+function stateJson() {
+  const now = Date.now();
+  if (now - LAST.at < 1000 && LAST.body) return LAST.body;
+  GEN++;
+  const body = JSON.stringify(state());
+  cacheSweep();
+  LAST = { at: Date.now(), body };
+  return body;
+}
+
 function state() {
   const agents = readAgents();
   // Chỉ Master ghi .now. Coder, Tester (subagent cũng nạp CLAUDE.md) lỡ ghi thì bỏ qua, kẻo "Chờ bạn:" của họ
@@ -234,8 +285,9 @@ function state() {
     if (hit) { m.merged = hit[2]; m.waitOwner = false; }
   }
   const byId = Object.fromEntries(agents.map(a => [a.id, a]));
+  const logs = latestLogs(agents.map(a => a.id));
   for (const a of agents) {
-    const lg = lastLog(a.id);
+    const lg = lastLog(logs.get(a.id));
     a.running = !!(lg && !lg.finished && fs.existsSync(path.join(W, '.run', a.id + '.pid')));
     a.lastLog = lg; a.pending = []; a.features = [];
     a.paused = fs.existsSync(path.join(W, '.run', a.id + '.paused'));
@@ -328,7 +380,7 @@ const server = http.createServer((req, res) => {
   if (req.method !== 'GET') { res.writeHead(405); return res.end(); }
   if (url === '/api/state') {
     let body;
-    try { body = JSON.stringify(state()); } catch (e) { res.writeHead(500); return res.end(String(e.message)); }
+    try { body = stateJson(); } catch (e) { res.writeHead(500); return res.end(String(e.message)); }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(body);
   }

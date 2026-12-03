@@ -272,7 +272,8 @@ sh workflow/watch.sh
 - `--interval 60`: quét mỗi 60 giây (mặc định 30 giây).
 - `--once`: quét đúng một lần.
 - `--lint`: chỉ liệt kê trạng thái bất thường rồi thoát, không đánh thức ai.
-- Mỗi lần đánh thức một agent `auto` hoặc mở cửa sổ cho agent `window` đều có log trong `workflow/logs/`.
+- Mỗi lần đánh thức một agent `auto` hoặc mở cửa sổ cho agent `window` đều có log trong `workflow/logs/`. Mỗi agent giữ 50 log mới nhất, log cũ hơn bị xoá lúc đánh thức (`--keep-logs 50`; `0` là giữ hết).
+- Chạy `watch.sh` (hay `monitor.js`) trong một worktree thì nó tự chuyển sang `workflow/` ở thư mục gốc.
 
 **Hàng rào tự động của `watch.sh`:**
 - **Giới hạn số lần đánh thức** (`--max-wakes 6`): một agent `auto` hoặc `window` bị đánh thức quá 6 lần trong 1 giờ mà vẫn còn việc thì bị **tạm dừng**, và bạn được báo. Thường là agent bị kẹt: ghi thêm vào file mà không đổi `to:`, nên cứ bị đánh thức lại. Xem log, sửa file nếu cần, rồi cho chạy lại:

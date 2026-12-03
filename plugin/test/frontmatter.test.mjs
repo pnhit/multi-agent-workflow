@@ -34,6 +34,10 @@ const LINES = {
 const KEYS = [...Object.keys(LINES), 'dup', 'missing'];
 const body = eol => ['---', ...Object.entries(LINES).map(([k, v]) => `${k}: ${v}`), 'dup: first', 'dup: second', '---', 'thân', ''].join(eol);
 
+// Lệnh sh nạp các hàm awk dùng chung (AWK_VAL, AWK_FILES) của watch.sh, rồi tới hàm cần thử
+const load = fn => `eval "$(sed -n "/^AWK_VAL='/,/^}'/p" watch.sh)"; eval "$(sed -n "/^AWK_FILES='/,/}'$/p" watch.sh)"; `
+  + `eval "$(sed -n '/^${fn}() {/,/^}/p' watch.sh)"; `;
+
 function tmp() {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'fm-'));
   fs.copyFileSync(path.join(WF, 'watch.sh'), path.join(d, 'watch.sh'));
@@ -46,7 +50,7 @@ test('frontmatter: fm() trong watch.sh và frontmatter() trong monitor.js đọc
     for (const [name, eol] of [['lf.md', '\n'], ['crlf.md', '\r\n']]) {
       const text = body(eol);
       fs.writeFileSync(path.join(d, name), text);
-      const script = 'eval "$(sed -n \'/^fm() {/,/^}/p\' watch.sh)"; f=$1; shift; for k in "$@"; do printf \'%s=%s\\n\' "$k" "$(fm "$f" "$k")"; done';
+      const script = load('fm') + 'f=$1; shift; for k in "$@"; do printf \'%s=%s\\n\' "$k" "$(fm "$f" "$k")"; done';
       const r = sh(['-c', script, 'sh', name, ...KEYS], { cwd: d });
       assert.equal(r.status, 0, r.stderr);
       const fromSh = Object.fromEntries(r.stdout.split('\n').filter(Boolean).map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
@@ -69,7 +73,7 @@ test('frontmatter: scan() trong watch.sh đọc to, status, title giống monito
       fs.mkdirSync(path.dirname(path.join(d, 'w', rel)), { recursive: true });
       fs.writeFileSync(path.join(d, 'w', rel), text);
     }
-    const script = 'eval "$(sed -n \'/^scan() {/,/^}/p\' watch.sh)"; W="$(pwd)/w"; scan';
+    const script = load('scan') + 'W="$(pwd)/w"; scan';
     const r = sh(['-c', script], { cwd: d });
     assert.equal(r.status, 0, r.stderr);
     const fromSh = r.stdout.split('\n').filter(Boolean).sort();
