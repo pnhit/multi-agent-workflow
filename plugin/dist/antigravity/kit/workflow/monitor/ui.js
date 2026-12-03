@@ -1,4 +1,4 @@
-// monitor: Các khu HTML: dòng to đầu trang, Cần bạn, file của từng tính năng, chi tiết agent, giữ chỗ cuộn, poll
+// monitor: Bốn khối dưới văn phòng (Đang chờ bạn, Cần bạn, file của từng tính năng, chi tiết agent), giữ chỗ cuộn, poll
 // Trang nạp các file theo thứ tự trong index.html, dùng chung biến toàn cục; main.js nạp cuối và khởi động.
 /* ---------- các khu HTML ---------- */
 function render(){
@@ -13,16 +13,19 @@ function render(){
   // vòng quét chậm (máy bận, nhiều tính năng): vẫn chạy, chỉ phản hồi chậm hơn chu kỳ
   if(w.state==='running'&&w.slow){bw.textContent='WATCH CHẬM';bw.className='badge warn'}}
  {const n=S.owner.length+(S.masters||[]).filter(m=>m.waitOwner&&!m.dup).length;document.title=(n?'('+n+') Chờ bạn · ':'')+'Văn phòng agent'}
- const anom=S.anomalies||[],paused=S.agents.filter(a=>a.paused);
+ // Dòng nhật ký .hist ghi sai giờ là việc dọn dẹp, không gấp: gộp riêng (thu gọn) để các bất thường cần xử lý nổi lên
+ const all=S.anomalies||[],hist=all.filter(t=>/^\.run\/[^:]+\.hist: /.test(t)),anom=all.filter(t=>!hist.includes(t)),paused=S.agents.filter(a=>a.paused);
  $('#needBox').classList.toggle('on',S.owner.length>0||anom.length>0||paused.length>0);
  banner();
  const need=document.createElement('div');
+ const histBox=()=>{const d=el('details','hist');d.open=OPEN.get('hist')===true;d.addEventListener('toggle',()=>OPEN.set('hist',d.open));
+  d.append(el('summary',null,hist.length+' dòng nhật ký .hist ghi sai giờ (dọn dẹp, không gấp)'));hist.forEach(t=>d.append(el('p',null,'• '+t)));return d};
  if(anom.length||paused.length){const box=el('div','ask');
   box.append(el('p','act','Bất thường ('+(anom.length+paused.length)+')'),el('p','muted','watch.sh phát hiện. Nói với Master: "Xử lý việc đang chờ", hoặc tự xem file.'));
   paused.forEach(a=>{const p=el('p',null,a.id+' đang tạm dừng vì bị đánh thức quá nhiều lần. Xem log, rồi chạy: ');p.append(el('code',null,'sh workflow/watch.sh --resume '+a.id));box.append(p)});
-  anom.forEach(t=>box.append(el('p',null,'• '+t)));box.dataset.key='need:anom';need.append(box)}
+  anom.forEach(t=>box.append(el('p',null,'• '+t)));if(hist.length)box.append(histBox());box.dataset.key='need:anom';need.append(box)}
  if(!S.hasWorkflow)need.append(el('p','muted','Không thấy thư mục workflow/. Hãy chạy monitor tại thư mục dự án.'));
- else if(!S.owner.length){if(!anom.length&&!paused.length)need.append(el('p','muted','Không có gì chờ bạn.'))}
+ else if(!S.owner.length){if(!anom.length&&!paused.length){need.append(el('p','muted','Không có gì chờ bạn.'));if(hist.length)need.append(histBox())}}
  else S.owner.forEach(o=>{const a=ownerAction(o),box=el('div','ask');box.dataset.key='need:'+o.path;
   box.append(el('p','act',o.feature+' · '+a.act),el('p',null,o.title||o.file),el('p','muted',a.how));
   if(o.at){const ms=Date.now()-o.at,at=ms>864e5?new Date(o.at).toLocaleString():hm(o.at),w=el('p','muted',ms<60e3?'⏱ Vừa tới lượt bạn ('+at+')':'⏱ Đã chờ bạn '+durLong(ms)+' (từ '+at+')');w.style.color=waitCol(ms);w.style.fontWeight='700';box.append(w)}
@@ -42,7 +45,7 @@ function render(){
   const t=el('table');f.items.forEach(it=>{const tr=el('tr');const td=el('td');td.append(el('code',null,it.file));tr.append(td,el('td',null,it.title),el('td',null,stOf(it)),el('td',null,'→ '+(it.to==='owner'?'bạn':it.to==='none'?'không ai':it.to)));t.append(tr)});d.append(t);files.append(d)});
  if(!S.features.length)files.append(el('p','muted','Chưa có.'));
  swapKids($('#files'),files);
- if(openId)showDetail();
+ if(openId)showDetail();else detailEmpty();
 }
 // Một dòng to nói rõ ai đang cầm lượt: chủ dự án (đỏ) hay agent nào (xanh), Master nào đang mở, watch.sh còn chạy không
 const hm=t=>new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
@@ -75,7 +78,8 @@ function bannerBuild(b){
   ms.filter(m=>!m.waitOwner).forEach(m=>b.append(bp('m:'+m.id,'small',masterLine(m))));
   if(wl)b.append(bp('watch','small alert',wl));
   b.hidden=false;b.onclick=()=>$('#needBox').scrollIntoView({behavior:MOTION_OK?'smooth':'auto',block:'start'});return}
- if(!turns.length&&!run.length&&!ms.length&&!wl){b.hidden=true;return}
+ // Không ai chạy, không chờ ai: vẫn giữ ô trong lưới 2×2 (ẩn đi thì các khối kia xô lệch)
+ if(!turns.length&&!run.length&&!ms.length&&!wl){b.classList.add('idle');b.append(bp('head',null,'Không ai đang chạy, không có gì chờ bạn.'));return}
  b.classList.add('flow');
  b.append(bp('head',null,run.length?'ĐANG CHẠY: '+run.map(a=>a.id+(a.sub?' ('+a.sub+', Master gọi)':'')).join(' · '):ms.length?'MASTER ĐANG LÀM':'KHÔNG AI ĐANG CHẠY'));
  ms.forEach(m=>b.append(bp('m:'+m.id,'small',masterLine(m))));
@@ -115,10 +119,16 @@ function masterDetail(d,a){
 }
 // Bảng chi tiết làm mới 3 giây một lần: giữ chỗ đang cuộn đọc, chỉ về đầu khi mở người khác
 let DETAIL_ID=null;
-function showDetail(){const d=$('#detail'),keep=DETAIL_ID===openId?d.scrollTop:0;DETAIL_ID=openId;showDetailBody();d.scrollTop=keep}
+// Khối chi tiết là một ô của lưới dưới văn phòng: mở người mới thì cuộn trang vừa đủ để thấy khối (không cuộn khi
+// khối đã nằm trong màn hình); chưa chọn ai thì ghi cách mở
+function showDetail(){const d=$('#detail'),fresh=DETAIL_ID!==openId,keep=fresh?0:d.scrollTop;DETAIL_ID=openId;showDetailBody();d.scrollTop=keep;
+ if(fresh)d.scrollIntoView({behavior:MOTION_OK?'smooth':'auto',block:'nearest'})}
+function detailEmpty(){const d=$('#detail');DETAIL_ID=null;if(d.dataset.empty)return;d.dataset.empty='1';
+ d.replaceChildren(el('h2',null,'Chi tiết'),el('p','empty','Bấm vào một người trong văn phòng để xem file đang chờ họ, lần chạy gần đây và log.'))}
 function showDetailBody(){
- const d=$('#detail');const a=S.agents.find(x=>x.id===openId);d.replaceChildren();d.style.display='block';
- const close=el('button',null,'Đóng');close.onclick=()=>{openId=null;d.style.display='none';build()};d.append(close,el('h2',null,openId));
+ const d=$('#detail');const a=S.agents.find(x=>x.id===openId);d.replaceChildren();delete d.dataset.empty;
+ // nút Đóng nằm trong tiêu đề: tiêu đề dính ở đầu khối khi cuộn, nút luôn bấm được
+ const close=el('button',null,'Đóng');close.onclick=()=>{openId=null;detailEmpty();build()};const h=el('h2',null,openId);h.append(close);d.append(h);
  if(!a){d.append(el('p',null,'Agent này được nhắc trong file nhưng chưa có trong workflow/agents.txt, nên watch.sh không đánh thức được.'));return}
  const isM=a.role==='master';
  d.append(el('p',null,a.role+' · '+(MODE_NAME[a.mode]||'đánh thức tay')+(a.note?' · '+a.note:'')));
@@ -144,7 +154,8 @@ function showDetailBody(){
 // đang cùng hiện thì một trong hai phải dịch: giữ khối lớn hơn trên màn hình.
 // Đang ở đầu trang thì để yên. Cơ chế giữ chỗ tự động của trình duyệt tắt đi (overflow-anchor) để không bù hai lần.
 function scrollAnchors(){
- const vh=window.innerHeight,mid=vh/2,all=[...document.querySelectorAll('main [data-key]')],out=[];
+ // Bên trong bốn khối có thanh cuộn riêng: dòng trong đó dịch đi không làm trang dịch, nên chỉ lấy chính các khối làm mốc
+ const vh=window.innerHeight,mid=vh/2,all=[...document.querySelectorAll('main [data-key]')].filter(e=>!e.parentElement.closest('.cell')),out=[];
  const vis=all.map(e=>({e,r:e.getBoundingClientRect()})).filter(x=>x.r.height>0&&x.r.bottom>0&&x.r.top<vh);
  const leaf=vis.filter(x=>!vis.some(y=>y!==x&&x.e.contains(y.e)));
  const seen=new Set(),add=x=>{if(x&&!seen.has(x.e.dataset.key)){seen.add(x.e.dataset.key);out.push({k:x.e.dataset.key,top:x.r.top})}};

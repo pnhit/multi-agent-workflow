@@ -116,7 +116,7 @@ Ngoài ra, khi `watch.sh` báo có việc chờ Master (trên monitor và qua Te
 
 ## 6. Trang monitor
 
-`sh workflow/watch.sh` mở kèm trang **http://localhost:4300**: văn phòng hoạt hình, mỗi tính năng một dãy bàn, mỗi agent một nhân vật hành động theo trạng thái (đang làm, chờ việc, chờ Master trả lời, có lỗi, chờ bạn). Đầu trang luôn có dòng nói rõ đang chờ bạn việc gì và câu cần nói với Master; mục "Cần bạn" và "Bất thường" liệt kê đủ. Trang chỉ đọc, chỉ mở trên máy bạn.
+`sh workflow/watch.sh` mở kèm trang **http://localhost:4300**: văn phòng hoạt hình, mỗi tính năng một dãy bàn, mỗi agent một nhân vật hành động theo trạng thái (đang làm, chờ việc, chờ Master trả lời, có lỗi, chờ bạn). Ngay dưới văn phòng, khối "Đang chờ bạn" nói rõ việc gì và câu cần nói với Master; khối "Cần bạn" và "Bất thường" liệt kê đủ. Trang chỉ đọc, chỉ mở trên máy bạn.
 
 Chi tiết từng phần, cách xem thử không cần dự án (`--demo`) và các trò vui: [MONITOR.md](MONITOR.md).
 

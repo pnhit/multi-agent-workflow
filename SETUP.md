@@ -294,7 +294,7 @@ sh workflow/watch.sh
   - lệnh trong `agents.txt` có dấu nháy chưa đóng.
 
 **Trang monitor** (mở kèm `watch.sh`; muốn chạy riêng thì `node workflow/monitor.js`), ở **http://localhost:4300**. Gặp cổng 4300 đang bị monitor cũ của dự án chiếm, nó tự dừng bản cũ rồi chạy bản mới.
-- **Dòng to ở đầu trang** nói rõ đang chờ bạn việc gì và câu cần nói với Master; khu **"Cần bạn"** và **"Bất thường"** ngay bên dưới.
+- **Dưới văn phòng là bốn khối** (màn rộng 2×2, mỗi khối dài thì cuộn bên trong): **"Đang chờ bạn"** nói rõ việc gì và câu cần nói với Master; **"Cần bạn"** kèm **"Bất thường"**; file của từng tính năng; chi tiết người bạn bấm vào. Huy hiệu **N CHỜ BẠN** trên đầu trang: bấm để cuộn xuống đó.
 - **Từng Master đang mở** và đang làm gì: Master ghi một dòng vào `workflow/.run/<ID>.now`.
 - **Văn phòng hoạt hình:** mỗi tính năng một dãy bàn, nhìn hành động của nhân vật là biết trạng thái. Chú thích ở nút ❔ CHÚ THÍCH trên đầu trang.
 - **Xem thử giao diện** mà không cần dự án: `node workflow/monitor.js --demo --port 4321`.

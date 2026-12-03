@@ -97,7 +97,18 @@ table{border-collapse:collapse;width:100%;font-size:13px;margin-top:4px}
 td{padding:3px 6px;border-top:1px dashed var(--line);vertical-align:top}
 td:last-child{white-space:nowrap}
 .sq{display:inline-block;width:10px;height:10px;border:1px solid var(--ink);margin-right:6px;vertical-align:-1px}
-#detail{position:fixed;right:16px;bottom:16px;width:min(460px,calc(100% - 32px));max-height:70vh;overflow:auto;display:none;z-index:5}
+/* Bốn khối dưới văn phòng: màn rộng 2×2 (Đang chờ bạn · Cần bạn / File · Chi tiết), màn hẹp 1 cột. Mỗi khối cao tối
+   đa, dài hơn thì cuộn bên trong, để một khối dài (nhiều bất thường, nhiều tính năng) không đẩy các khối kia đi xa */
+.grid4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:16px}
+@media (max-width:1000px){.grid4{grid-template-columns:minmax(0,1fr)}}
+.cell{margin:0;max-height:max(260px,45vh);overflow:auto;overscroll-behavior:contain;min-width:0}
+/* tiêu đề khối dính ở đầu khi cuộn bên trong (top bù phần đệm trên của khối) */
+.cell>h2:first-child{position:sticky;top:-12px;margin:-12px -14px 8px;padding:12px 14px 6px;background:inherit;z-index:1}
+#detail>h2:first-child button{text-transform:none;letter-spacing:0;font:13px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.cell>.empty{color:var(--fg2);font-size:14px;margin:6px 0}
+.banner.idle{cursor:default;font:600 15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--fg2)}
+.hist summary{cursor:pointer;color:var(--fg2);font-size:14px}.hist p{margin:2px 0 2px 14px;font-size:13.5px;color:var(--fg2)}
+#bNeed{cursor:pointer}
 #detail ul{margin:4px 0 6px;padding-left:18px;font-size:13px}#detail li{margin:1px 0}
 #detail .mfeat{border-top:1px dashed var(--line);padding:6px 0 2px}#detail .mtitle{font-weight:700;margin:2px 0}
 #detail .mnow{font-weight:600}#detail .mwait{color:var(--bad);font-weight:700}

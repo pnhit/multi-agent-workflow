@@ -6,3 +6,5 @@ poll();setInterval(poll,3000);
 let resizeT=0;window.addEventListener('resize',()=>{clearTimeout(resizeT);resizeT=setTimeout(()=>{if(S)keepScroll(build)},200)});
 $('#bHelp').addEventListener('click',()=>setHelp($('#help').hidden));$('#helpClose').addEventListener('click',()=>setHelp(false));
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#help').hidden)setHelp(false)});
+// Huy hiệu "N CHỜ BẠN" trên đầu trang: bấm để cuộn xuống khối "Đang chờ bạn" (bốn khối nằm dưới văn phòng)
+$('#bNeed').addEventListener('click',()=>$('#banner').scrollIntoView({behavior:MOTION_OK?'smooth':'auto',block:'start'}));

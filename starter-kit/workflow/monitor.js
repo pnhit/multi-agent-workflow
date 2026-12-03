@@ -111,7 +111,12 @@ function demoSetup() {
   const put = (rel, text) => { const p = path.join(w, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
   const doc = (o, body) => '---\n' + Object.entries(o).map(([k, v]) => k + ': ' + v).join('\n') + '\n---\n' + (body || '');
   const task = (f, id, title, status, to, assignee, tester) => put(f + '/tasks/' + id + '.md', doc({ id, title, status, to, assignee, tester }));
-  const clear = () => { for (const n of fs.existsSync(w) ? fs.readdirSync(w) : []) if (/^F-|^\.run$|^logs$/.test(n)) fs.rmSync(path.join(w, n), { recursive: true, force: true }); };
+  // Dọn cảnh trước: giữ .run/monitor.* (cổng, mã dừng) để dừng được bản xem thử bằng lệnh dừng như bản thật
+  const rm = p => fs.rmSync(p, { recursive: true, force: true });
+  const clear = () => { for (const n of fs.existsSync(w) ? fs.readdirSync(w) : []) {
+    if (/^F-|^logs$/.test(n)) rm(path.join(w, n));
+    else if (n === '.run') for (const r of fs.readdirSync(path.join(w, n))) if (!/^monitor\./.test(r)) rm(path.join(w, n, r));
+  } };
   const scene = step => {
     clear();
     put('agents.txt', [
@@ -159,6 +164,10 @@ function demoSetup() {
     put('.run/master-03.now', 'Chờ bạn: duyệt MR fix/vod-paging (làn trực tiếp)\n');
     put('.run/master-04.now', 'Chờ bạn: feat/media-thumb đã push, chờ MR\n');
     put('.run/merged.txt', 'now master-04 feat/media-thumb\n');
+    // Bất thường do watch.sh ghi: một việc cần làm và vài dòng nhật ký .hist ghi sai giờ (trang gộp, thu gọn)
+    put('.run/lint.txt', ['`F-099-slug/SPEC.md`: việc treo tới lúc làm, feat/media-slug đã vào main: chờ feat/media-slug: cập nhật tài liệu API',
+      '`.run/coder-04.hist`: dòng 3 có giờ xong (09:26) trước giờ bắt đầu (2026-12-01); lấy giờ thật bằng date khi ghi',
+      '`.run/tester-03.hist`: dòng 11 có giờ xong (16:14) trước giờ bắt đầu (2026-12-01); lấy giờ thật bằng date khi ghi'].join('\n') + '\n');
     put('.run/master-02.now', step === 2 ? 'Đang trả lời câu hỏi D-01 (F-104)\n' : 'Chờ bạn: nghiệm thu F-102\n');
     // cảnh 1: coder-05 được giao việc ở F-101, đi từ cây nước vào bàn
     if (step === 1 || step === 2) { task(f1, 'T-05', 'Ghi log đăng nhập', 'in_progress', 'coder-05', 'coder-05', 'tester-01'); put('.run/coder-05.sub', 'F-101 T-05\n'); }

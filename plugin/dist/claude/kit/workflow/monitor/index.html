@@ -5,18 +5,21 @@
 </head>
 <body><main>
 <header class="pix" data-key="header"><h1 id="proj">VĂN PHÒNG AGENT</h1><span class="sp"></span>
-<span class="badge" id="bFeat"></span><span class="badge" id="bRun"></span><span class="badge warn" id="bNeed"></span><span class="badge" id="bWatch"></span><span class="badge" id="bConn">…</span><button type="button" class="badge" id="bHelp" aria-expanded="false" aria-controls="help">❔ CHÚ THÍCH</button></header>
-<section class="pix banner" id="banner" data-key="banner" hidden tabindex="0" role="button"></section>
-<section class="pix need" id="needBox" data-key="needBox"><h2>Cần bạn</h2><div id="need"></div></section>
+<span class="badge" id="bFeat"></span><span class="badge" id="bRun"></span><span class="badge warn" id="bNeed" title="Bấm để xem việc đang chờ bạn"></span><span class="badge" id="bWatch"></span><span class="badge" id="bConn">…</span><button type="button" class="badge" id="bHelp" aria-expanded="false" aria-controls="help">❔ CHÚ THÍCH</button></header>
 <section class="pix scene" data-key="scene" aria-label="Văn phòng: mỗi tính năng một dãy bàn">
 <svg id="office" role="img" aria-label="Văn phòng agent"></svg>
 <svg id="walk" aria-hidden="true"></svg>
 <svg id="pets" aria-hidden="true"></svg>
 </section>
-<section class="pix" id="filesBox" data-key="filesBox"><h2>File của từng tính năng</h2><div id="files"></div></section>
+<!-- Bốn khối dưới văn phòng: màn rộng 2×2, màn hẹp 1 cột; mỗi khối cao tối đa, dài hơn thì cuộn bên trong -->
+<div class="grid4">
+<section class="pix banner cell" id="banner" data-key="banner" tabindex="0" role="button"></section>
+<section class="pix need cell" id="needBox" data-key="needBox"><h2>Cần bạn</h2><div id="need"></div></section>
+<section class="pix cell" id="filesBox" data-key="filesBox"><h2>File của từng tính năng</h2><div id="files"></div></section>
+<section class="pix cell" id="detail" data-key="detail" aria-live="polite"></section>
+</div>
 <p class="muted">Trang chỉ đọc, tự làm mới 3 giây một lần. Bấm vào nhân vật để xem chi tiết. Trả lời và duyệt: nói với Master.</p>
 </main>
-<section class="pix" id="detail" aria-live="polite"></section>
 <section class="pix" id="help" hidden aria-label="Chú thích văn phòng"><button type="button" id="helpClose">Đóng</button><h2>Chú thích</h2><div id="legend"></div></section>
 <script src="core.js"></script>
 <script src="props.js"></script>
