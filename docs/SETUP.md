@@ -43,7 +43,7 @@ workflow/
   project.conf             nhánh chính, cách giao tính năng (gộp ở máy hay MR), workflow có lên git không
   roles/                   việc riêng của từng vai: master.md, coder.md, tester.md
   watch.sh                 theo dõi file, đánh thức agent, sinh STATUS.md
-  monitor.js               trang theo dõi local
+  monitor.js, monitor/     trang theo dõi local: máy chủ và các file của trang
   notify.sh                gửi Telegram
   sub.sh                   Master gọi khi gọi subagent: ghi agent đang chạy (.run/<ID>.sub) và lịch sử (.run/<ID>.hist)
   hooks/                   hook git chặn push thẳng lên nhánh chính (pre-push) và script cài (install.sh);
@@ -138,6 +138,8 @@ F-037 · Navbar BE SG-30544
 
 Mỗi việc chỉ báo **một lần**: tin chỉ gồm những gì mới so với lượt quét trước, không gửi lại cả danh sách. Muốn xem toàn bộ thì mở monitor hay `workflow/STATUS.md`.
 
+**Tin rời khỏi máy bạn.** Tin đi qua máy chủ Telegram và nằm lại trong lịch sử chat, gồm: tên thư mục dự án, mã và tên tính năng, tiêu đề câu hỏi và việc, dòng "Chờ bạn: …" của Master, tên nhánh, ID agent. Tin không chứa nội dung `SPEC.md`, code, diff hay log. Dự án không được đưa những thông tin đó ra ngoài thì đừng bật Telegram (hoặc hỏi người phụ trách trước); không có `workflow/.env` thì `watch.sh` không gửi gì.
+
 ## 3. Cài công cụ AI chạy bằng lệnh (tuỳ chọn)
 
 **Bỏ qua bước này** nếu bạn để Coder, Tester ở chế độ `subagent` (mặc định trong `agents.txt`).
@@ -207,7 +209,7 @@ coder-02      coder   auto      env CLAUDE_CONFIG_DIR=/c/Users/<tên-bạn>/.cla
 tester-02     tester  window    agy --model <model> -i
 tester-03     tester  manual    Antigravity
 ```
-Lệnh mẫu (kiểm tra lại theo phiên bản bạn cài). Lệnh phải **kết thúc bằng tham số nhận lời nhắn**, vì `watch.sh` thêm lời nhắn vào cuối:
+Lệnh mẫu (kiểm tra lại theo phiên bản bạn cài). Lệnh phải **kết thúc bằng tham số nhận lời nhắn**, vì `watch.sh` thêm lời nhắn vào cuối. Tham số có dấu cách thì đặt trong `"…"` hay `'…'`, ví dụ `env "CLAUDE_CONFIG_DIR=/c/Users/Nguyen Van A/.claude-acc2" claude -p …`. Ngoài dấu nháy, `watch.sh` không hiểu cú pháp shell nào khác: `$HOME`, `~`, `;`, `|` được giữ nguyên chữ, nên viết đường dẫn đầy đủ.
 
 | Công cụ | `auto` (chạy ngầm) | `window` (cửa sổ) |
 |---|---|---|
@@ -272,44 +274,33 @@ sh workflow/watch.sh
 - `--interval 60`: quét mỗi 60 giây (mặc định 30 giây).
 - `--once`: quét đúng một lần.
 - `--lint`: chỉ liệt kê trạng thái bất thường rồi thoát, không đánh thức ai.
-- Mỗi lần đánh thức một agent `auto` hoặc mở cửa sổ cho agent `window` đều có log trong `workflow/logs/`.
+- Mỗi lần đánh thức một agent `auto` hoặc mở cửa sổ cho agent `window` đều có log trong `workflow/logs/`. Mỗi agent giữ 50 log mới nhất, log cũ hơn bị xoá lúc đánh thức (`--keep-logs 50`; `0` là giữ hết).
+- Chạy `watch.sh` (hay `monitor.js`) trong một worktree thì nó tự chuyển sang `workflow/` ở thư mục gốc.
 
 **Hàng rào tự động của `watch.sh`:**
 - **Giới hạn số lần đánh thức** (`--max-wakes 6`): một agent `auto` hoặc `window` bị đánh thức quá 6 lần trong 1 giờ mà vẫn còn việc thì bị **tạm dừng**, và bạn được báo. Thường là agent bị kẹt: ghi thêm vào file mà không đổi `to:`, nên cứ bị đánh thức lại. Xem log, sửa file nếu cần, rồi cho chạy lại:
   ```bash
   sh workflow/watch.sh --resume coder-03
   ```
-- **Giới hạn thời gian chạy** (`--timeout 60`, tính bằng phút): agent `auto` chạy quá lâu thì bị dừng và bạn được báo. Agent kết thúc với lỗi cũng được báo. Trên macOS cần cài `coreutils` để có lệnh `timeout`; không có thì bỏ qua giới hạn này.
+- **Giới hạn thời gian chạy** (`--timeout 60`, tính bằng phút): agent `auto` chạy quá lâu thì bị dừng và bạn được báo.
+- **Thử lại khi lỗi** (`--retry 2`, `--retry-wait 5`): agent `auto` kết thúc với lỗi (hết hạn mức, lỗi mạng…) mà chưa sửa file nào thì được đánh thức lại sau 5 phút, tối đa 2 lần, vẫn tính vào `--max-wakes`. Mỗi lần lỗi bạn đều được báo; hết lượt thì sửa xong chạy `sh workflow/watch.sh --resume <ID>`. Chạy quá giờ thì không thử lại. Trên macOS cần cài `coreutils` để có lệnh `timeout`; không có thì bỏ qua giới hạn này.
 - **Kiểm tra bất thường** mỗi lần quét, kết quả ghi vào mục "Bất thường" của `STATUS.md` và trang monitor, báo Telegram các dòng mới:
   - việc, câu hỏi, lỗi **không ai cầm** (`to: none` mà chưa xong, không còn câu hỏi nào đang mở);
   - `status` và `to` lệch nhau (ví dụ `in_test` mà `to:` là Coder);
   - `to:` trỏ tới ID không có trong `agents.txt`;
   - câu trả lời thiếu dòng `Nguồn:`;
-  - file chờ một agent quá `--stale 24` giờ mà không đổi.
+  - file chờ một agent quá `--stale 24` giờ mà không đổi;
+  - file trao đổi bị ghi trong một worktree thay vì ở thư mục gốc (không ai thấy, nên không ai được đánh thức);
+  - lệnh trong `agents.txt` có dấu nháy chưa đóng.
 
-**Trang monitor** (mở kèm `watch.sh`; muốn chạy riêng thì `node workflow/monitor.js`). Gặp cổng 4300 đang bị monitor cũ của dự án chiếm, nó tự dừng bản cũ rồi chạy bản mới.
-- **Dòng to ở đầu trang:** đỏ "ĐANG CHỜ BẠN" kèm việc cần làm; xanh khi không chờ bạn, ghi agent nào đang chạy (kể cả subagent Master đang gọi) và đang đến lượt ai.
-- **Từng Master đang mở** và đang làm gì, kể cả lúc mới làm rõ yêu cầu, chưa có file nào: Master ghi một dòng vào `workflow/.run/<ID>.now`. Dòng bắt đầu bằng "Chờ bạn:" thì hiện đỏ. Không đổi quá 2 giờ thì ghi "phiên có thể đã đóng".
-- **Tình trạng `watch.sh`:** huy hiệu WATCH ✓ / WATCH TẮT / WATCH ĐÃ CHẾT, và cảnh báo trong dòng to khi nó không chạy mà còn việc dở.
-- Khu **"Cần bạn"** ngay bên dưới.
-- **Văn phòng kiểu hoạt hình:**
-  - mỗi tính năng là **một dãy bàn** có thảm màu riêng;
-  - Master ngồi bàn lớn đầu dãy, Coder và Tester ở các bàn kế tiếp, ngồi quay lưng nhìn màn hình; dãy dài thì tự xuống hàng, dãy ít người thì hẹp lại và xếp cạnh dãy khác; Master còn việc dở mà không thuộc tính năng nào (làn trực tiếp, chờ MR…) ngồi ở dãy "Làm trực tiếp", chỉ Master thật sự rảnh mới ra phòng chờ;
-  - trang rộng hết màn hình: màn càng rộng thì mỗi hàng càng nhiều bàn; màn rộng (từ khoảng 1280px) có thêm phòng chờ và góc giải trí ngoài cùng bên trái; văn phòng chiếm hết chiều cao màn hình (cao hơn thì tự thu nhỏ cho vừa); chú thích các ký hiệu ở nút ❔ CHÚ THÍCH trên đầu trang;
-  - nhìn hành động là biết trạng thái: gõ phím là đang làm, gõ ngón tay là có việc chờ, giơ tay "?" là đang chờ Master trả lời, bọ đỏ trên bàn là có lỗi Tester báo, Master đứng dậy quay lại giơ tờ giấy "!" là chờ bạn, gật gù "z" là rảnh. Dưới mỗi bàn có biển tên kèm trạng thái;
-  - agent rảnh ngồi sofa ở phòng chờ (màn hẹp thì đứng uống nước ở cây nước); được gọi vào việc thì đi bộ về bàn;
-  - cửa mở nghĩa là có việc chờ bạn; đồng hồ đứng và đèn tắt nghĩa là `watch.sh` không chạy; tính năng vừa xong thì có pháo giấy; chó, mèo, chuột chạy khắp văn phòng: chuột chui ra từ lỗ chân tường, mèo rượt theo, chó đi dạo rồi về ổ ngủ ở góc nghỉ. Bấm chó thì nó đuổi người gần nhất, bấm mèo thì nó nhảy lên bàn nằm cạnh bàn phím, bấm chuột thì nó chạy về hang;
-  - một việc kiểm tra đạt thì cả dãy bàn reo, có pháo giấy; một tính năng xong thì pháo hoa toàn màn hình (bấm để tắt) và cả văn phòng reo;
-  - thỉnh thoảng một người hiện bong bóng việc mình đang làm (như "T-03: Giới hạn số lần thử");
-  - Master chờ bạn có huy hiệu ⏱ đã chờ bao lâu (xanh, vàng, đỏ); mục "Cần bạn" cũng ghi đã chờ bao lâu;
-  - trời ngoài cửa sổ theo giờ thật (ngày, chiều tà, đêm; xem thử bằng `?gio=21` cuối địa chỉ trang);
-  - lâu lâu có tên trộm thò đầu qua cửa sổ, có lúc lẻn vào lấy bánh; chó thấy thì đuổi, bấm vào trộm cũng đuổi được (chỉ là trò vui, có biển đếm số lần đuổi trong ngày);
-  - nhiều đồ vật bấm được: bể cá, máy cà phê, máy bán nước, poster SHIP IT, cửa sổ (đổi thời tiết), đèn tường, chậu cây, TV phòng chờ (kênh tin mới), đồng hồ, bảng trắng, bát ăn của chó, hang chuột, bàn bi lắc và bóng bàn (rủ người rảnh ra chơi); xem đủ ở nút ❔ CHÚ THÍCH;
-  - trang trí theo mùa: Noel trong tháng 12, Tết quanh mùng 1 (xem thử bằng `?mua=noel`, `?mua=tet`);
-  - bàn "BẠN" (giữa phòng chờ và các phòng ban, có thảm đỏ chạy xuống) là của bạn: có việc chờ bạn thì hiện `!`, bấm vào để tới mục "Cần bạn". Thỉnh thoảng bạn rời bàn đi một vòng văn phòng (chó có khi đi theo) rồi về.
-- **Xem thử giao diện** mà không cần dự án: `node workflow/monitor.js --demo --port 4321`. Dữ liệu giả nằm trong thư mục tạm, cứ 9 giây đổi một cảnh (đi bộ, pháo giấy, tắt đèn).
-- **Bấm vào một agent** để xem file đang chờ nó và log gần nhất. Bấm vào một **Master** thì thấy thêm Master đó đang làm gì (đã chờ bạn bao lâu), các tính năng nó phụ trách với tiến độ từng việc, câu hỏi và lỗi còn mở, ai đang chạy, và việc nào đang chờ bạn kèm câu cần nói.
-- Trang tự làm mới 3 giây một lần, **chỉ đọc**, và chỉ mở trên máy bạn: máy khác trong mạng không vào được.
+**Trang monitor** (mở kèm `watch.sh`; muốn chạy riêng thì `node workflow/monitor.js`), ở **http://localhost:4300**. Gặp cổng 4300 đang bị monitor cũ của dự án chiếm, nó tự dừng bản cũ rồi chạy bản mới.
+- **Dưới văn phòng là bốn khối** (màn rộng 2×2, mỗi khối dài thì cuộn bên trong): **"Đang chờ bạn"** nói rõ việc gì và câu cần nói với Master; **"Cần bạn"** kèm **"Bất thường"**; file của từng tính năng; chi tiết người bạn bấm vào. Huy hiệu **N CHỜ BẠN** trên đầu trang: bấm để cuộn xuống đó.
+- **Từng Master đang mở** và đang làm gì: Master ghi một dòng vào `workflow/.run/<ID>.now`.
+- **Văn phòng hoạt hình:** mỗi tính năng một dãy bàn, nhìn hành động của nhân vật là biết trạng thái. Chú thích ở nút ❔ CHÚ THÍCH trên đầu trang.
+- **Xem thử giao diện** mà không cần dự án: `node workflow/monitor.js --demo --port 4321`.
+- Trang tự làm mới 3 giây một lần, **chỉ đọc**, và chỉ mở trên máy bạn.
+
+Từng phần của trang và các trò vui: [MONITOR.md](MONITOR.md).
 
 Không muốn chạy trang web thì mở `workflow/STATUS.md`. Trong VS Code, bản xem trước Markdown (`Ctrl+Shift+V`) tự cập nhật khi file đổi.
 
@@ -383,7 +374,7 @@ Một `watch.sh` lo cho mọi tính năng. Phiên mới cũng dùng chung hạn 
 ## 9. Khi một phiên bị dừng
 
 - **Agent `subagent`:** nói với Master *"Tiếp tục"*; Master gọi lại subagent, subagent đọc bàn giao rồi làm tiếp.
-- **Agent `auto`:** không cần làm gì. Lần tới file của nó thay đổi, nó được đánh thức lại. Nếu `STATUS.md` hoặc trang monitor báo *"đã đánh thức nhưng chưa xử lý xong"*, hãy xem log trong `workflow/logs/`. Nếu agent bị **tạm dừng** (đánh thức quá nhiều lần), xem log rồi chạy `sh workflow/watch.sh --resume <ID>`.
+- **Agent `auto`:** không cần làm gì. Phiên kết thúc với lỗi thì `watch.sh` tự thử lại (`--retry`); lần tới file của nó thay đổi, nó cũng được đánh thức lại. Nếu `STATUS.md` hoặc trang monitor báo *"đã đánh thức nhưng chưa xử lý xong"*, hãy xem log trong `workflow/logs/`. Nếu agent bị **tạm dừng** (đánh thức quá nhiều lần), xem log rồi chạy `sh workflow/watch.sh --resume <ID>`.
 - **Master:** mở phiên mới tại thư mục dự án, dán:
   ```text
   Bạn là master-01, làm tiếp phiên cũ đã dừng.

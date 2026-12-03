@@ -14,6 +14,10 @@
 #                    agent đó và báo bạn, để agent bị kẹt không đốt token mãi. 0 = không giới hạn
 #   --timeout 60     số phút tối đa cho một lần chạy agent auto; quá thì dừng nó và báo. 0 = không giới hạn
 #   --stale 24       số giờ một file chờ agent mà không đổi thì báo là bất thường. 0 = không kiểm
+#   --keep-logs 50   số log giữ lại cho MỖI agent trong workflow/logs/ (xoá log cũ hơn lúc đánh thức). 0 = giữ hết
+#   --retry 2        agent auto kết thúc với lỗi (không tính quá giờ) mà file chờ không đổi: thử lại tối đa bấy nhiêu
+#                    lần (vẫn tính vào --max-wakes). 0 = không thử lại
+#   --retry-wait 5   số phút chờ trước mỗi lần thử lại
 #   --port 4300      cổng của trang monitor
 #   --no-monitor     không mở kèm monitor
 #   --fetch 10       cứ bao nhiêu phút thì `git fetch` một lần (để biết MR nào đã merge). 0 = không fetch.
@@ -37,6 +41,17 @@
 
 set -u
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+# Chạy từ một worktree: workflow/ thật nằm ở thư mục gốc (worktree đầu tiên của `git worktree list`), bản trong worktree
+# là bản cũ không ai ghi vào. Chuyển sang chạy bản ở thư mục gốc. Cùng cách với monitor.js.
+# WATCH_SH_MAIN chặn vòng lặp khi hai đường dẫn cùng một chỗ mà git in khác nhau
+MAIN=$(git worktree list --porcelain 2>/dev/null | awk 'NR == 1 && /^worktree / { p = substr($0, 10) } /^bare$/ { p = "" } /^$/ { exit } END { print p }')
+if [ "${WATCH_SH_MAIN:-}" != 1 ] && [ -n "$MAIN" ] && [ "$MAIN" != "$ROOT" ] && [ -f "$MAIN/workflow/watch.sh" ]; then
+  echo "Đang ở worktree $ROOT: chạy watch.sh ở thư mục gốc $MAIN."
+  export WATCH_SH_MAIN=1
+  cd "$MAIN" && exec sh "$MAIN/workflow/watch.sh" "$@"
+  exit 1
+fi
+unset WATCH_SH_MAIN
 W="$ROOT/workflow"
 RUN="$W/.run"
 LOGS="$W/logs"
@@ -48,6 +63,9 @@ RESUME=""
 MAXWAKES=6
 TIMEOUT=60
 STALE=24
+KEEPLOGS=50
+RETRY=2
+RETRYWAIT=5
 PORT=4300
 FETCH=10
 NOMON=0
@@ -64,6 +82,9 @@ while [ $# -gt 0 ]; do
     --max-wakes) need_num "$1" "${2:-}"; shift; MAXWAKES="$1" ;;
     --timeout) need_num "$1" "${2:-}"; shift; TIMEOUT="$1" ;;
     --stale) need_num "$1" "${2:-}"; shift; STALE="$1" ;;
+    --keep-logs) need_num "$1" "${2:-}"; shift; KEEPLOGS="$1" ;;
+    --retry) need_num "$1" "${2:-}"; shift; RETRY="$1" ;;
+    --retry-wait) need_num "$1" "${2:-}"; shift; RETRYWAIT="$1" ;;
     --resume) [ -n "${2:-}" ] || { echo "--resume cần ID agent"; exit 1; }; shift; RESUME="$1" ;;
     --port) need_num "$1" "${2:-}"; shift; PORT="$1" ;;
     --fetch) need_num "$1" "${2:-}"; shift; FETCH="$1" ;;
@@ -74,14 +95,14 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-PASS_ARGS="--interval $INTERVAL --max-wakes $MAXWAKES --timeout $TIMEOUT --stale $STALE --port $PORT --fetch $FETCH"
+PASS_ARGS="--interval $INTERVAL --max-wakes $MAXWAKES --timeout $TIMEOUT --stale $STALE --keep-logs $KEEPLOGS --retry $RETRY --retry-wait $RETRYWAIT --port $PORT --fetch $FETCH"
 [ "$NOMON" = 1 ] && PASS_ARGS="$PASS_ARGS --no-monitor"
 
 [ -f "$AGENTS" ] || { echo "Thiếu $AGENTS. Xem SETUP.md."; exit 1; }
 mkdir -p "$RUN" "$LOGS"
 
 if [ -n "$RESUME" ]; then
-  rm -f "$RUN/$RESUME.paused" "$RUN/$RESUME.wakes" "$RUN/$RESUME.sig"
+  rm -f "$RUN/$RESUME.paused" "$RUN/$RESUME.wakes" "$RUN/$RESUME.sig" "$RUN/$RESUME.retry"
   echo "Đã cho $RESUME chạy lại. watch.sh sẽ đánh thức nó ở lần quét tới nếu còn việc chờ."
   exit 0
 fi
@@ -119,17 +140,26 @@ short_files() {
 
 # fm <file> <khoá>: đọc một khoá trong phần đầu file (giữa hai dòng ---).
 # "#" chỉ là chú thích khi có khoảng trắng ở cả hai bên ("status: review  # review | …"), nên "Sửa lỗi #123" giữ nguyên;
-# bỏ một cặp ngoặc "…" hay '…' bao quanh giá trị.
-# Cùng quy tắc với frontmatter() trong monitor.js.
+# bỏ một cặp ngoặc "…" hay '…' bao quanh giá trị; khoá lặp thì lấy dòng đầu. Bỏ \r cuối dòng TRƯỚC khi bỏ chú thích
+# (awk của Git Bash tự bỏ \r, của Linux, macOS thì không). Cùng quy tắc với frontmatter() trong monitor.js
+# (plugin/test/frontmatter.test.mjs kiểm hai bên khớp nhau).
+# AWK_VAL: hàm awk val(<dòng>, <khoá>) theo đúng quy tắc đó, dùng chung cho fm, scan, lint, merged_scan.
+AWK_VAL='
+function val(s, k,   v) {
+  v = substr(s, length(k)+2); sub(/\r$/, "", v); sub(/[ \t]#([ \t].*)?$/, "", v); gsub(/^[ \t]+|[ \t]+$/, "", v)
+  if (length(v) >= 2 && (v ~ /^".*"$/ || v ~ /^\047.*\047$/)) v = substr(v, 2, length(v) - 2)
+  return v
+}'
+# AWK_FILES: hàm awk files_only() bỏ các mẫu glob không khớp file nào (sh để nguyên chữ "…/F-*/tasks/*.md"), trả về
+# số file còn lại. Đưa thẳng mẫu glob cho awk thay vì dựng danh sách bằng `set -- "$@" "$f"`: cách đó chép lại cả
+# danh sách mỗi lần thêm một file, vài nghìn file là vài giây trên Windows
+AWK_FILES='
+function files_only(   i, n) { for (i = 1; i < ARGC; i++) if (index(ARGV[i], "*")) ARGV[i] = ""; else n++; return n }'
 fm() {
-  awk -v k="$2" '
+  awk -v k="$2" "$AWK_VAL"'
     NR==1 && $0 !~ /^---/ { exit }
     /^---/ { c++; if (c==2) exit; next }
-    c==1 && index($0, k ":")==1 {
-      v = substr($0, length(k)+2); sub(/[ \t]#([ \t].*)?$/, "", v); gsub(/^[ \t]+|[ \t\r]+$/, "", v)
-      if (length(v) >= 2 && (v ~ /^".*"$/ || v ~ /^\047.*\047$/)) v = substr(v, 2, length(v) - 2)
-      print v; exit
-    }' "$1"
+    c==1 && index($0, k ":")==1 { print val($0, k); exit }' "$1"
 }
 
 # job_of <danh sách file>: "F-001 T-01, F-001 B-02" để monitor biết agent đang chạy cho tính năng nào
@@ -153,17 +183,8 @@ owner_lines() {
 # Một lệnh awk đọc phần đầu của mọi file (cùng quy tắc với fm), thay vì 3 lệnh fm mỗi file: trên Git Bash/Windows
 # mỗi lần mở tiến trình mất vài chục ms, mấy trăm file là thêm hàng chục giây cho một vòng quét
 scan() {
-  set --
-  for f in "$W"/F-*/SPEC.md "$W"/F-*/tasks/*.md "$W"/F-*/questions/*.md "$W"/F-*/bugs/*.md; do
-    [ -f "$f" ] && set -- "$@" "$f"
-  done
-  [ $# -gt 0 ] || return 0
-  awk -v pre="$W/" '
-    function val(s, k,   v) {
-      v = substr(s, length(k)+2); sub(/[ \t]#([ \t].*)?$/, "", v); gsub(/^[ \t]+|[ \t\r]+$/, "", v)
-      if (length(v) >= 2 && (v ~ /^".*"$/ || v ~ /^\047.*\047$/)) v = substr(v, 2, length(v) - 2)
-      return v
-    }
+  awk -v pre="$W/" "$AWK_VAL$AWK_FILES"'
+    BEGIN { if (!files_only()) exit }
     # SPEC.md đứng trước mọi file khác trong danh sách, nên lúc gặp việc, câu hỏi, lỗi đã biết trạng thái tính năng.
     # Tính năng đã huỷ: các file trong nó coi như to: none (không đánh thức ai, không báo chờ)
     function out(   p, d, t) {
@@ -179,7 +200,7 @@ scan() {
     c == 1 && !gt && index($0, "to:") == 1 { to = val($0, "to"); gt = 1 }
     c == 1 && !gs && index($0, "status:") == 1 { st = val($0, "status"); gs = 1 }
     c == 1 && !gi && index($0, "title:") == 1 { ti = val($0, "title"); gi = 1 }
-    END { out() }' "$@"
+    END { out() }' "$W"/F-*/SPEC.md "$W"/F-*/tasks/*.md "$W"/F-*/questions/*.md "$W"/F-*/bugs/*.md
 }
 
 # wake_count <id>: số lần agent được đánh thức trong 1 giờ qua (bỏ các mốc cũ hơn)
@@ -188,17 +209,6 @@ wake_count() {
   [ -f "$f" ] || { echo 0; return; }
   awk -v n="$(date +%s)" '$1 > n - 3600' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
   grep -c . "$f"
-}
-
-# has_open_question <thư mục tính năng> <giá trị blocked_by>: còn câu hỏi nào chưa closed không
-has_open_question() {
-  for d in $(echo "$2" | tr -d '[]"' | tr ',' ' '); do
-    for q in "$1/questions/$d.md" "$1/questions/$d"-*.md; do
-      [ -f "$q" ] || continue
-      [ "$(fm "$q" status)" != "closed" ] && return 0
-    done
-  done
-  return 1
 }
 
 BASE=$(sed -n 's/^BASE_BRANCH=//p' "$W/project.conf" 2>/dev/null | tail -n 1 | tr -d '\r" ')
@@ -258,11 +268,17 @@ branches_in() {
 # merged_scan: nhánh giao hàng (dòng delivery: của SPEC.md đang delivered) và nhánh nêu trong dòng .now của Master
 # đã vào nhánh chính. Ghi .run/merged.txt cho monitor: "spec <F-NNN> <nhánh> <master>" hay "now <master> <nhánh>"
 merged_scan() {
-  for fd in "$W"/F-*/; do
-    s="$fd/SPEC.md"; [ -f "$s" ] || continue
-    [ "$(fm "$s" status)" = delivered ] || continue
-    b=$(fm "$s" delivery); [ -n "$b" ] || continue
-    [ "$(is_merged_c "$b")" = yes ] && echo "spec $(fm "$s" id) $b $(fm "$s" master)"
+  # Một lệnh awk tìm các SPEC.md đang delivered có dòng delivery: (thay vì vài lệnh fm cho mỗi tính năng);
+  # in "<nhánh><TAB>spec <F-NNN> <nhánh> <master>"
+  T=$(printf '\t')
+  awk "$AWK_VAL$AWK_FILES"'
+    BEGIN { if (!files_only()) exit }
+    function out() { if (c >= 1 && kv["status"] == "delivered" && kv["delivery"] != "") print kv["delivery"] "\tspec " kv["id"] " " kv["delivery"] " " kv["master"] }
+    FNR == 1 { out(); c = 0; split("", kv); if ($0 !~ /^---/) nextfile }
+    /^---/ { c++; if (c == 2) { out(); c = 0; nextfile } next }
+    c == 1 && match($0, /^[A-Za-z_]+:/) { k = substr($0, 1, RLENGTH - 1); if (!(k in kv)) kv[k] = val($0, k) }
+    END { out() }' "$W"/F-*/SPEC.md | while IFS= read -r line; do
+    [ "$(is_merged_c "${line%%"$T"*}")" = yes ] && printf '%s\n' "${line#*"$T"}"
   done
   for nf in "$RUN"/*.now; do
     [ -f "$nf" ] || continue
@@ -300,123 +316,170 @@ lint() {
   ids=" owner none $(grep -v '^[[:space:]]*#' "$AGENTS" | awk 'NF {printf "%s ", $1}')"
   masters=" $(grep -v '^[[:space:]]*#' "$AGENTS" | awk '$2 == "master" {printf "%s ", $1}')"
   base=$BASE
-  busy=""   # "<agent> <master> <tính năng>" của các việc đang chờ agent làm, để tìm ID dùng chung giữa các Master
-  models=$(agent_models)
-  model_of() { [ -n "$1" ] && printf '%s\n' "$models" | awk -v i="$1" '$1 == i { print $2; exit }'; }
-  for fd in "$W"/F-*/; do
-    [ -d "$fd" ] || continue
-    fd=${fd%/}
-    sst=""; fmaster=""
-    [ -f "$fd/SPEC.md" ] && { sst=$(fm "$fd/SPEC.md" status); fmaster=$(fm "$fd/SPEC.md" master); }
-    # Tính năng đã xong: không còn gì để kiểm. Bỏ qua cả thư mục (phần lớn thư mục là tính năng cũ, mỗi file
-    # mấy lệnh fm, làm mỗi vòng quét chậm thêm hàng chục giây trên Windows)
-    case "$sst" in done|cancelled) continue ;; esac
-    if [ -f "$fd/SPEC.md" ]; then
-      # Tính năng đã giao: nhánh giao hàng đã merge thì Master đặt done và dọn
-      if [ "$sst" = delivered ]; then
-        b=$(fm "$fd/SPEC.md" delivery)
-        if [ -z "$b" ]; then echo "\`$(basename "$fd")/SPEC.md\`: delivered mà chưa có dòng delivery: <nhánh giao hàng>, không dò được MR đã merge chưa"
-        elif [ "$(is_merged_c "$b")" = yes ]; then echo "\`$(basename "$fd")/SPEC.md\`: $b đã merge vào $base: ${fmaster:-Master} đặt status: done và dọn worktree, nhánh"
-        fi
-      fi
-      # Việc treo: "- chờ <nhánh>: <việc>" trong mục "## Việc treo" của SPEC.md; nhánh đã vào nhánh chính thì tới lúc làm
-      awk '/^## +Việc treo/ { f = 1; next } /^## / { f = 0 } f && /^[-*] *chờ +[^ :]+ *:/' "$fd/SPEC.md" | while IFS= read -r line; do
-        b=$(printf '%s' "$line" | sed 's/^[-*] *chờ *\([^ :]*\) *:.*/\1/')
-        if [ "$(is_merged_c "$b")" = yes ]; then
-          echo "\`$(basename "$fd")/SPEC.md\`: việc treo tới lúc làm, $b đã vào $base: $(printf '%s' "$line" | sed 's/^[-*] *//' | tr -d '\r')"
-        fi
-      done
-    fi
-    for f in "$fd/SPEC.md" "$fd"/tasks/*.md "$fd"/questions/*.md "$fd"/bugs/*.md; do
-      [ -f "$f" ] || continue
-      rel=${f#$W/}
-      to=$(fm "$f" to); [ -n "$to" ] || to="none"
-      st=$(fm "$f" status)
-      # Trạng thái phải nằm trong quy ước (master.md mục 1): trạng thái tự đặt thì monitor, watch.sh không hiểu
-      case "$rel" in
-        */SPEC.md) ok="draft review in_dev acceptance delivered done cancelled" ;;
-        */tasks/*) ok="review reviewed ready in_progress in_test reopened verified done" ;;
-        */questions/*) ok="open answered closed" ;;
-        *) ok="open fixed closed" ;;
-      esac
-      if [ -n "$st" ]; then
-        case " $ok " in *" $st "*) ;; *) echo "\`$rel\`: status: $st không có trong quy ước ($(echo $ok | sed 's/ /, /g'))" ;; esac
-      fi
-      # Người được giao (assignee, tester, master) phải có trong agents.txt, kể cả khi chưa đến lượt họ:
-      # bắt lỗi ngay lúc Master viết file việc, trước khi to: chuyển tới một ID không ai đánh thức được
-      for k in assignee tester master; do
-        v=$(fm "$f" "$k")
-        [ -n "$v" ] || continue
-        case "$ids" in *" $v "*) ;; *) echo "\`$rel\`: $k: $v không có trong agents.txt" ;; esac
-      done
-      # Tester không được cùng model với Coder của việc, và của các việc nó nối tiếp (depends_on): Tester kiểm cả chuỗi.
-      # Kiểm cả lúc tính năng còn draft, để bắt ngay khi Master chia việc. Tester là Master thì không biết model: bỏ qua
-      case "$rel" in */tasks/*)
-        case "$st" in done|verified) ;; *)
-          tv=$(fm "$f" tester); tm=$(model_of "$tv")
-          if [ -n "$tm" ]; then
-            todo=$(basename "$f" .md); seen=" "; coders=" "
-            while :; do
-              set -- $todo; [ $# -gt 0 ] || break
-              t1=$1; shift; todo="$*"
-              case "$seen" in *" $t1 "*) continue ;; esac
-              seen="$seen$t1 "; tf="$fd/tasks/$t1.md"; [ -f "$tf" ] || continue
-              a=$(fm "$tf" assignee)
-              [ -n "$a" ] && case "$coders" in *" $a "*) ;; *) coders="$coders$a " ;; esac
-              todo="$todo $(fm "$tf" depends_on | tr -d '[],"\047')"
-            done
-            for a in $coders; do
-              [ "$(model_of "$a")" = "$tm" ] && echo "\`$rel\`: tester: $tv cùng model ($tm) với Coder $a. Tester không được cùng model với Coder: chọn Tester khác, hay nhờ chủ dự án thêm một agent khác model vào agents.txt"
-            done
-          fi ;;
-        esac ;;
-      esac
-      case "$ids" in
-        *" $to "*) ;;
-        *) echo "\`$rel\`: to: $to không có trong agents.txt"; continue ;;
-      esac
-      # Tính năng đang viết tài liệu, đã giao (chờ MR merge) hay đã xong: chỉ kiểm ID
-      case "$sst" in draft|done|delivered) continue ;; esac
-      case "$rel" in
-        */tasks/*)
-          case "$st" in ready|in_progress|reopened) [ "$to" != "none" ] && busy="$busy$to ${fmaster:-?} $(basename "$fd")
-" ;; esac
-          if [ "$to" = "none" ]; then
-            case "$st" in
-              review|reviewed|ready|in_progress|in_test|reopened)
+  # Thứ tự tính năng để in câu báo (mỗi dòng một thư mục "…/F-001-x/"); file đưa thẳng cho awk bằng mẫu glob, mọi
+  # SPEC.md đứng trước (awk biết trạng thái tính năng trước khi đọc việc của nó)
+  dirs=$(printf '%s\n' "$W"/F-*/)
+  stale=""
+  [ "$STALE" -gt 0 ] && stale=$(find "$W"/F-* -name '*.md' -mmin +$((STALE * 60)) 2>/dev/null)
+  T=$(printf '\t')
+  # Một lệnh awk kiểm mọi tính năng, thay vì vài lệnh fm cho mỗi file: trên Git Bash/Windows mỗi lần mở tiến trình mất
+  # vài chục ms, dự án vài trăm file thì lint mất cả phút. Dòng "<TAB>?merged<TAB><nhánh><TAB><câu báo>" là câu chỉ in
+  # khi nhánh đã vào nhánh chính: phần đó cần git, shell kiểm bằng is_merged_c
+  rm -f "$RUN/lint.awk"
+  LINT_IDS="$ids" LINT_MODELS="$(agent_models)" LINT_STALE="$stale" LINT_STALEH="$STALE" LINT_BASE="$BASE" LINT_DIRS="$dirs" \
+  awk -v pre="$W/" "$AWK_VAL$AWK_FILES"'
+    function has(list, x) { return index(" " list " ", " " x " ") > 0 }
+    function g(f, k) { return ((f, k) in kv) ? kv[f, k] : "" }
+    # còn câu hỏi nào (trong blocked_by) chưa closed: questions/<mã>.md hay questions/<mã>-*.md
+    function openq(d, bb,   n, t, i, j, q) {
+      gsub(/\[/, " ", bb); gsub(/\]/, " ", bb); gsub(/[",]/, " ", bb); n = split(bb, t, " ")
+      for (i = 1; i <= n; i++) for (j = 1; j <= nq[d]; j++) {
+        q = qname[d, j]
+        if ((q == t[i] || index(q, t[i] "-") == 1) && g(qfile[d, j], "status") != "closed") return 1
+      }
+      return 0
+    }
+    BEGIN {
+      ids = ENVIRON["LINT_IDS"]; base = ENVIRON["LINT_BASE"]; staleh = ENVIRON["LINT_STALEH"] + 0
+      n = split(ENVIRON["LINT_MODELS"], ln, "\n"); for (i = 1; i <= n; i++) { split(ln[i], pr, " "); if (pr[1] != "") model[pr[1]] = pr[2] }
+      n = split(ENVIRON["LINT_STALE"], ln, "\n"); for (i = 1; i <= n; i++) if (ln[i] != "") old[ln[i]] = 1
+      if (!files_only()) exit
+    }
+    FNR == 1 {
+      p = FILENAME; if (index(p, pre) == 1) p = substr(p, length(pre) + 1)
+      d = p; sub(/\/.*/, "", d)
+      # SPEC.md trước đó không có dòng --- đóng: cả file là phần đầu (như fm), giờ mới biết trạng thái
+      if (infm && kind == "spec" && (g(nf, "status") == "done" || g(nf, "status") == "cancelled")) skip[dir[nf]] = 1
+      # Tính năng đã xong, đã huỷ: không còn gì để kiểm
+      if (skip[d]) nextfile
+      nf++; path[nf] = p; full[nf] = FILENAME; dir[nf] = d
+      fl[d, ++fc[d]] = nf
+      kind = (p ~ /\/SPEC\.md$/) ? "spec" : (p ~ /\/tasks\//) ? "task" : (p ~ /\/questions\//) ? "q" : "bug"
+      typ[nf] = kind
+      b = p; sub(/.*\//, "", b); sub(/\.md$/, "", b)
+      if (kind == "spec") spec[d] = nf
+      else if (kind == "task") task[d, b] = nf
+      else if (kind == "q") { nq[d]++; qname[d, nq[d]] = b; qfile[d, nq[d]] = nf }
+      infm = ($0 ~ /^---/); treo = 0
+      if (infm) next
+      if (kind != "spec" && kind != "q") nextfile
+    }
+    # câu hỏi: có dòng "Nguồn:" ở đâu đó trong file
+    kind == "q" && /^[-*> ]*[*_]*(Nguồn|NGUỒN|nguồn)[*_]*[[:space:]]*:/ { src[nf] = 1 }
+    infm && /^---/ {
+      infm = 0
+      if (kind == "spec" && (g(nf, "status") == "done" || g(nf, "status") == "cancelled")) { skip[d] = 1; nextfile }
+      if (kind != "spec" && kind != "q") nextfile
+      next
+    }
+    infm { if (match($0, /^[A-Za-z_]+:/)) { k = substr($0, 1, RLENGTH - 1); if (!((nf, k) in kv)) kv[nf, k] = val($0, k) } next }
+    # Việc treo: "- chờ <nhánh>: <việc>" trong mục "## Việc treo" của SPEC.md
+    kind == "spec" {
+      if ($0 ~ /^## +Việc treo/) { treo = 1; next }
+      if ($0 ~ /^## /) treo = 0
+      if (treo && $0 ~ /^[-*] *chờ +[^ :]+ *:/) { nt[nf]++; tl[nf, nt[nf]] = $0 }
+    }
+    END {
+      if (infm && kind == "spec" && (g(nf, "status") == "done" || g(nf, "status") == "cancelled")) skip[dir[nf]] = 1
+      nd = split(ENVIRON["LINT_DIRS"], dirs, "\n")
+      for (i = 1; i <= nd; i++) {
+        d = dirs[i]; if (index(d, pre) == 1) d = substr(d, length(pre) + 1); sub(/\/$/, "", d)
+        if (skip[d] || !fc[d]) continue
+        s = (d in spec) ? spec[d] : 0
+        sst = s ? g(s, "status") : ""; fmaster = s ? g(s, "master") : ""
+        if (s) {
+          # Tính năng đã giao: nhánh giao hàng đã merge thì Master đặt done và dọn
+          if (sst == "delivered") {
+            b = g(s, "delivery")
+            if (b == "") print "`" d "/SPEC.md`: delivered mà chưa có dòng delivery: <nhánh giao hàng>, không dò được MR đã merge chưa"
+            else print "\t?merged\t" b "\t`" d "/SPEC.md`: " b " đã merge vào " base ": " (fmaster != "" ? fmaster : "Master") " đặt status: done và dọn worktree, nhánh"
+          }
+          # Việc treo: nhánh đã vào nhánh chính thì tới lúc làm
+          for (j = 1; j <= nt[s]; j++) {
+            l = tl[s, j]; b = l; sub(/^[-*] *chờ */, "", b); sub(/[ :].*/, "", b)
+            t = l; sub(/^[-*] */, "", t); gsub(/\r/, "", t)
+            print "\t?merged\t" b "\t`" d "/SPEC.md`: việc treo tới lúc làm, " b " đã vào " base ": " t
+          }
+        }
+        for (fi = 1; fi <= fc[d]; fi++) {
+          f = fl[d, fi]
+          rel = path[f]; k = typ[f]; st = g(f, "status"); to = g(f, "to"); if (to == "") to = "none"
+          # Trạng thái phải nằm trong quy ước (master.md mục 1): trạng thái tự đặt thì monitor, watch.sh không hiểu
+          ok = (k == "spec") ? "draft review in_dev acceptance delivered done cancelled" \
+             : (k == "task") ? "review reviewed ready in_progress in_test reopened verified done" \
+             : (k == "q") ? "open answered closed" : "open fixed closed"
+          if (st != "" && !has(ok, st)) { o = ok; gsub(/ /, ", ", o); print "`" rel "`: status: " st " không có trong quy ước (" o ")" }
+          # Người được giao (assignee, tester, master) phải có trong agents.txt, kể cả khi chưa đến lượt họ:
+          # bắt lỗi ngay lúc Master viết file việc, trước khi to: chuyển tới một ID không ai đánh thức được
+          split("assignee tester master", ks, " ")
+          for (j = 1; j <= 3; j++) { v = g(f, ks[j]); if (v != "" && !has(ids, v)) print "`" rel "`: " ks[j] ": " v " không có trong agents.txt" }
+          # Tester không được cùng model với Coder của việc, và của các việc nó nối tiếp (depends_on): Tester kiểm cả chuỗi.
+          # Kiểm cả lúc tính năng còn draft, để bắt ngay khi Master chia việc. Tester là Master thì không biết model: bỏ qua
+          if (k == "task" && st != "done" && st != "verified") {
+            tv = g(f, "tester"); tm = (tv in model) ? model[tv] : ""
+            if (tm != "") {
+              b = rel; sub(/.*\//, "", b); sub(/\.md$/, "", b)
+              qn = 1; qq[1] = b; qh = 1; sn = " "; coders = ""
+              while (qh <= qn) {
+                t1 = qq[qh++]
+                if (index(sn, " " t1 " ")) continue
+                sn = sn t1 " "
+                if (!((d, t1) in task)) continue
+                tf = task[d, t1]; a = g(tf, "assignee")
+                if (a != "" && !has(coders, a)) coders = coders " " a
+                dep = g(tf, "depends_on"); gsub(/\[/, " ", dep); gsub(/\]/, " ", dep); gsub(/[",\047]/, " ", dep)
+                m = split(dep, dd, " "); for (x = 1; x <= m; x++) qq[++qn] = dd[x]
+              }
+              m = split(coders, cc, " ")
+              for (x = 1; x <= m; x++) if ((cc[x] in model) && model[cc[x]] == tm)
+                print "`" rel "`: tester: " tv " cùng model (" tm ") với Coder " cc[x] ". Tester không được cùng model với Coder: chọn Tester khác, hay nhờ chủ dự án thêm một agent khác model vào agents.txt"
+            }
+          }
+          if (!has(ids, to)) { print "`" rel "`: to: " to " không có trong agents.txt"; continue }
+          # Tính năng đang viết tài liệu, đã giao (chờ MR merge) hay đã xong: chỉ kiểm ID
+          if (sst == "draft" || sst == "done" || sst == "delivered") continue
+          if (k == "task") {
+            if ((st == "ready" || st == "in_progress" || st == "reopened") && to != "none") busy[++nb] = to SUBSEP (fmaster != "" ? fmaster : "?") SUBSEP d
+            if (to == "none") {
+              if (has("review reviewed ready in_progress in_test reopened", st)) {
                 # Việc "Kế hoạch kiểm thử" (kind: test-plan) của tính năng tạo trước khi bỏ loại việc này: bình thường
-                if [ "$st" = "reviewed" ] && [ "$(fm "$f" kind)" = "test-plan" ]; then :
-                elif ! has_open_question "$fd" "$(fm "$f" blocked_by)"; then
-                  echo "\`$rel\`: không ai cầm (status: $st, to: none, không còn câu hỏi nào đang mở)"
-                fi ;;
-            esac
-          else
-            want=""
-            case "$st" in
-              in_test) want=$(fm "$f" tester) ;;
-              ready|in_progress|reopened) want=$(fm "$f" assignee) ;;
-            esac
-            [ -n "$want" ] && [ "$to" != "$want" ] && echo "\`$rel\`: status: $st nhưng to: $to (lẽ ra là $want)"
-          fi ;;
-        */questions/*)
-          case "$st" in open|answered) [ "$to" = "none" ] && echo "\`$rel\`: câu hỏi $st mà to: none, không ai cầm" ;; esac
-          case "$st" in
-            answered|closed)
-              grep -qE '^[-*> ]*[*_]*(Nguồn|NGUỒN|nguồn)[*_]*[[:space:]]*:' "$f" || echo "\`$rel\`: câu trả lời chưa có dòng \"Nguồn:\"" ;;
-          esac ;;
-        */bugs/*)
-          case "$st" in open|fixed) [ "$to" = "none" ] && echo "\`$rel\`: lỗi $st mà to: none, không ai cầm" ;; esac ;;
-      esac
-      if [ "$STALE" -gt 0 ] && [ "$to" != "none" ] && [ "$to" != "owner" ] && [ -n "$(find "$f" -mmin +$((STALE * 60)) 2>/dev/null)" ]; then
-        echo "\`$rel\`: chờ $to đã hơn $STALE giờ mà không đổi"
-      fi
-    done
-  done
-  # Một ID có việc dở ở tính năng của hai Master khác nhau: hai phiên sẽ cùng gọi một ID, giẫm lên nhau
-  printf '%s' "$busy" | awk 'NF == 3 { k = $1 SUBSEP $2; if (!(k in seen)) { seen[k] = 1; n[$1]++; ms[$1] = ms[$1] " " $2 } fs[$1] = fs[$1] " " $3 }
-    END { for (a in n) if (n[a] > 1) printf "%s|%s|%s\n", a, ms[a], fs[a] }' | while IFS='|' read -r a ms fs; do
-    echo "\`agents.txt\`: $a đang có việc dở ở nhiều Master ($(echo $ms | tr ' ' ','): $(echo $fs | tr ' ' ',')). Mỗi ID chỉ làm cho một Master một lúc: giao cho ID khác"
-  done
+                if (st == "reviewed" && g(f, "kind") == "test-plan") {}
+                else if (!openq(d, g(f, "blocked_by"))) print "`" rel "`: không ai cầm (status: " st ", to: none, không còn câu hỏi nào đang mở)"
+              }
+            } else {
+              want = (st == "in_test") ? g(f, "tester") : has("ready in_progress reopened", st) ? g(f, "assignee") : ""
+              if (want != "" && to != want) print "`" rel "`: status: " st " nhưng to: " to " (lẽ ra là " want ")"
+            }
+          } else if (k == "q") {
+            if ((st == "open" || st == "answered") && to == "none") print "`" rel "`: câu hỏi " st " mà to: none, không ai cầm"
+            if ((st == "answered" || st == "closed") && !src[f]) print "`" rel "`: câu trả lời chưa có dòng \"Nguồn:\""
+          } else if (k == "bug") {
+            if ((st == "open" || st == "fixed") && to == "none") print "`" rel "`: lỗi " st " mà to: none, không ai cầm"
+          }
+          if (staleh > 0 && to != "none" && to != "owner" && (full[f] in old)) print "`" rel "`: chờ " to " đã hơn " staleh " giờ mà không đổi"
+        }
+      }
+      # Một ID có việc dở ở tính năng của hai Master khác nhau: hai phiên sẽ cùng gọi một ID, giẫm lên nhau
+      for (i = 1; i <= nb; i++) {
+        split(busy[i], bx, SUBSEP)
+        if (!((bx[1], bx[2]) in bm)) { bm[bx[1], bx[2]] = 1; bn[bx[1]]++; ms[bx[1]] = ms[bx[1]] (ms[bx[1]] == "" ? "" : ",") bx[2] }
+        fs[bx[1]] = fs[bx[1]] (fs[bx[1]] == "" ? "" : ",") bx[3]
+      }
+      for (id in bn) if (bn[id] > 1)
+        print "`agents.txt`: " id " đang có việc dở ở nhiều Master (" ms[id] ": " fs[id] "). Mỗi ID chỉ làm cho một Master một lúc: giao cho ID khác"
+    }' "$W"/F-*/SPEC.md "$W"/F-*/tasks/*.md "$W"/F-*/questions/*.md "$W"/F-*/bugs/*.md > "$RUN/lint.awk"
+  rc=$?
+  # awk lỗi thì phải hiện ra, không được lặng lẽ thành "không có gì bất thường"
+  [ "$rc" = 0 ] || echo "\`watch.sh\`: lint lỗi (awk mã $rc), các bất thường của tính năng chưa được kiểm. Chạy sh workflow/watch.sh --lint để xem lỗi"
+  [ -f "$RUN/lint.awk" ] && while IFS= read -r line; do
+    case "$line" in
+      "$T?merged$T"*)
+        rest=${line#"$T?merged$T"}; b=${rest%%"$T"*}
+        [ "$(is_merged_c "$b")" = yes ] && printf '%s\n' "${rest#*"$T"}" ;;
+      *) printf '%s\n' "$line" ;;
+    esac
+  done < "$RUN/lint.awk"
+  rm -f "$RUN/lint.awk"
   # Dòng .now: chỉ Master ghi; dòng của Master nói về nhánh đã merge thì đã cũ
   for nf in "$RUN"/*.now; do
     [ -f "$nf" ] || continue
@@ -442,6 +505,24 @@ lint() {
           if (v !~ /^".*"$/ && (v ~ /: / || v ~ / #/)) { bad = 1; exit } } END { exit !bad }' "$af"; then
       echo "\`.claude/agents/$(basename "$af")\`: phần đầu file có \": \" trong một giá trị mà không đặt trong ngoặc kép, Claude Code sẽ bỏ qua subagent này"
     fi
+  done
+  # Lệnh của agent auto, window có dấu nháy chưa đóng: watch.sh không chạy được lệnh đó
+  grep -v '^[[:space:]]*#' "$AGENTS" | while read -r id role mode cmd; do
+    case "$mode" in auto|window) split_cmd "$cmd" >/dev/null || echo "\`agents.txt\`: lệnh của $id có dấu nháy chưa đóng" ;; esac
+  done
+  # File trao đổi ghi nhầm trong worktree (AGENTS.md mục 4): watch.sh và Master không đọc ở đó, nên không ai được đánh
+  # thức. WORKFLOW_IN_GIT=no: worktree không có workflow/ nào, có thư mục F-* là ghi nhầm. yes: worktree có bản sao đã
+  # commit, file trong đó khác bản commit là ghi nhầm
+  wig=$(sed -n 's/^WORKFLOW_IN_GIT=//p' "$W/project.conf" 2>/dev/null | tail -n 1 | tr -d '\r" ')
+  git -C "$ROOT" worktree list --porcelain 2>/dev/null | awk '/^worktree / { if (n++) print substr($0, 10) }' | while IFS= read -r wt; do
+    [ -d "$wt/workflow" ] || continue
+    if [ "$wig" = yes ]; then
+      ch=$(git -C "$wt" status --porcelain -- workflow 2>/dev/null | awk '{ sub(/^.../, ""); printf "%s%s", (n++ ? ", " : ""), $0 } n == 3 { exit }')
+    else
+      ch=$(cd "$wt/workflow" && for d in F-*/; do [ -d "$d" ] && printf '%s ' "workflow/${d%/}"; done)
+    fi
+    # Chỉ tên thư mục worktree, không đường dẫn đầy đủ: dòng này có thể đi qua Telegram (đường dẫn có tên người dùng)
+    [ -n "$ch" ] && echo "\`worktree ${wt##*/}\`: có file trao đổi ghi trong worktree ($(echo $ch)). File trong workflow/ chỉ sửa ở thư mục gốc dự án: chép phần sửa về đó, rồi xoá hay trả lại bản trong worktree"
   done
 }
 
@@ -475,21 +556,55 @@ to_clipboard() {
   fi
 }
 
+# prune_logs <id>: trước khi tạo log mới cho agent, xoá log cũ của nó, chỉ để lại KEEPLOGS - 1 log mới nhất (tên log
+# bắt đầu bằng ngày giờ nên thứ tự tên là thứ tự thời gian). Không dọn thì logs/ phình mãi, monitor liệt kê chậm dần
+prune_logs() {
+  [ "$KEEPLOGS" -gt 0 ] || return 0
+  ls "$LOGS" 2>/dev/null | awk -v id="$1" -v k="$((KEEPLOGS - 1))" '
+    /^[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]-/ && substr($0, 17) == id ".log" { a[++n] = $0 }
+    END { for (i = 1; i <= n - k; i++) print a[i] }' | while IFS= read -r n; do rm -f "$LOGS/$n"; done
+}
+
+# split_cmd <lệnh>: tách lệnh trong agents.txt thành từng tham số, mỗi dòng một tham số. Chỉ hiểu dấu nháy "…" và '…'
+# (giữ khoảng trắng bên trong, "" là tham số rỗng); \, $, ;, | là chữ thường, không chạy gì: đường dẫn Windows C:\…
+# vẫn dùng được, và một dòng agents.txt sai không chạy lệnh ngoài ý muốn. Dấu nháy chưa đóng: mã 1, không in gì.
+split_cmd() {
+  printf '%s\n' "$1" | awk '{
+    s = $0; sub(/\r$/, "", s); n = length(s); a = ""; w = 0; q = ""; out = ""
+    for (i = 1; i <= n; i++) {
+      c = substr(s, i, 1)
+      if (q != "") { if (c == q) q = ""; else a = a c; continue }
+      if (c == "\"" || c == "\047") { q = c; w = 1; continue }
+      if (c == " " || c == "\t") { if (w) { out = out a "\n"; a = ""; w = 0 } continue }
+      a = a c; w = 1
+    }
+    if (q != "") exit 1
+    if (w) out = out a "\n"
+    printf "%s", out
+  }'
+}
+# shq <chuỗi>: đặt trong dấu nháy đơn để ghép vào một script sh
+shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
 # open_window <id> <vai> <lệnh> <danh sách file>: mở cửa sổ terminal mới chạy công cụ ở dạng tương tác
 open_window() {
   id="$1"; role="$2"; cmd="$3"; files="$4"
+  args=$(split_cmd "$cmd") || { notify "❌" "Lệnh của $id có dấu nháy chưa đóng" "Sửa dòng $id trong workflow/agents.txt"; return; }
+  # Lệnh ghép vào script của cửa sổ: từng tham số trong dấu nháy đơn, để script chỉ chạy đúng lệnh đó
+  cmdq=$(printf '%s\n' "$args" | while IFS= read -r a; do printf '%s ' "$(shq "$a")"; done)
   make_prompt "$id" "$role" "$files" > "$RUN/$id.prompt"
+  prune_logs "$id"
   log="$LOGS/$(date '+%Y%m%d-%H%M%S')-$id.log"
+  printf '[mở cửa sổ %s, lệnh: %s]\n' "$(date '+%H:%M:%S')" "$cmd" > "$log"
   launcher="$RUN/$id.window.sh"
   cat > "$launcher" <<EOF
 #!/usr/bin/env sh
 # Do watch.sh sinh để mở cửa sổ cho $id. Đừng sửa tay.
 cd "$ROOT" || exit 1
 echo \$\$ > "$RUN/$id.pid"
-echo "[mở cửa sổ \$(date '+%H:%M:%S'), lệnh: $cmd]" > "$log"
 printf '\033]0;%s\007' "$id ($role)"
 echo "== $id ($role) == Cửa sổ do watch.sh mở. Lời nhắn đã gửi sẵn cho công cụ."
-$cmd "\$(cat "$RUN/$id.prompt")"
+$cmdq"\$(cat "$RUN/$id.prompt")"
 code=\$?
 echo "[kết thúc, mã \$code]" >> "$log"
 rm -f "$RUN/$id.pid"
@@ -507,7 +622,7 @@ EOF
   elif command -v x-terminal-emulator >/dev/null 2>&1; then
     x-terminal-emulator -e sh "$launcher" >/dev/null 2>&1 &
   else
-    notify "❌" "Không mở được cửa sổ cho $id" "Máy không có Windows Terminal, mintty, Terminal (macOS) hay x-terminal-emulator. Chạy tay: sh $launcher"
+    notify "❌" "Không mở được cửa sổ cho $id" "Máy không có Windows Terminal, mintty, Terminal (macOS) hay x-terminal-emulator. Chạy tay ở thư mục gốc dự án: sh ${launcher#$ROOT/}"
     return
   fi
   say "Mở cửa sổ cho $id ($role)."
@@ -515,21 +630,39 @@ EOF
 
 wake() { # wake <id> <vai> <lệnh> <danh sách file>
   id="$1"; role="$2"; cmd="$3"; files="$4"
+  args=$(split_cmd "$cmd") || { notify "❌" "Lệnh của $id có dấu nháy chưa đóng" "Sửa dòng $id trong workflow/agents.txt"; return; }
   prompt=$(make_prompt "$id" "$role" "$files")
+  prune_logs "$id"
   log="$LOGS/$(date '+%Y%m%d-%H%M%S')-$id.log"
-  tcmd=""
-  [ "$TIMEOUT" -gt 0 ] && [ "$HAS_TIMEOUT" = 1 ] && tcmd="timeout ${TIMEOUT}m"
+  tmo=0
+  [ "$TIMEOUT" -gt 0 ] && [ "$HAS_TIMEOUT" = 1 ] && tmo=1
   (
     cd "$ROOT" || exit 1
-    # shellcheck disable=SC2086
-    $tcmd $cmd "$prompt" > "$log" 2>&1 < /dev/null
+    set --
+    while IFS= read -r a; do set -- "$@" "$a"; done <<EOF
+$args
+EOF
+    if [ "$tmo" = 1 ]; then timeout "${TIMEOUT}m" "$@" "$prompt"; else "$@" "$prompt"; fi > "$log" 2>&1 < /dev/null
     code=$?
     echo "[kết thúc, mã $code]" >> "$log"
-    if [ -n "$tcmd" ] && [ "$code" = 124 ]; then
+    if [ "$tmo" = 1 ] && [ "$code" = 124 ]; then
       echo "[hết giờ: chạy quá $TIMEOUT phút nên bị dừng]" >> "$log"
+      rm -f "$RUN/$id.retry"
       notify "❌" "$id chạy quá $TIMEOUT phút, đã bị dừng" "Vai $role. Xem log ${log#$ROOT/}"
     elif [ "$code" != 0 ]; then
-      notify "❌" "$id kết thúc với lỗi (mã $code)" "Vai $role. Xem log ${log#$ROOT/}"
+      # Lỗi mà file chờ không đổi thì chữ ký như cũ, agent sẽ không bao giờ được đánh thức lại. Lỗi thường là tạm thời
+      # (hết hạn mức, mạng): hẹn thử lại sau RETRYWAIT phút, tối đa RETRY lần. .retry: "<giờ được thử> <số lần đã hẹn>"
+      n=$(awk '{ print $2 + 0; exit }' "$RUN/$id.retry" 2>/dev/null); n=${n:-0}
+      if [ "$n" -lt "$RETRY" ]; then
+        echo "$(( $(date +%s) + RETRYWAIT * 60 )) $((n + 1))" > "$RUN/$id.retry"
+        notify "❌" "$id kết thúc với lỗi (mã $code)" "Vai $role. Sẽ thử lại sau $RETRYWAIT phút (lần $((n + 1))/$RETRY). Xem log ${log#$ROOT/}"
+      else
+        rm -f "$RUN/$id.retry"
+        more=""; [ "$RETRY" -gt 0 ] && more=" Đã thử lại $RETRY lần, không thử nữa: sửa xong thì chạy sh workflow/watch.sh --resume $id."
+        notify "❌" "$id kết thúc với lỗi (mã $code)" "Vai $role.$more Xem log ${log#$ROOT/}"
+      fi
+    else
+      rm -f "$RUN/$id.retry"
     fi
   ) &
   echo $! > "$RUN/$id.pid"
@@ -570,16 +703,18 @@ write_status() { # write_status <kết quả scan>
     done
     echo
     echo "## Tính năng"
-    for d in "$W"/F-*/; do
-      [ -d "$d" ] || continue
-      name=$(basename "$d")
-      echo
-      echo "### $name"
-      echo
-      echo "| File | Tiêu đề | Trạng thái | Đang chờ |"
-      echo "|---|---|---|---|"
-      echo "$data" | awk -F'|' -v p="$name/" 'index($3,p)==1 {printf "| `%s` | %s | %s | %s |\n", substr($3, length(p)+1), $4, $2, $1}'
-    done
+    # Một lệnh awk cho mọi tính năng (không phải một lệnh mỗi thư mục: vài trăm tính năng cũ là vài chục giây mỗi vòng
+    # quét trên Windows). Thứ tự tính năng theo glob, cả thư mục chưa có file nào
+    printf '%s\n' "$data" | WS_DIRS="$(printf '%s\n' "$W"/F-*/)" awk -F'|' -v pre="$W/" '
+      { i = index($3, "/"); if (i) { d = substr($3, 1, i - 1); rows[d] = rows[d] sprintf("| `%s` | %s | %s | %s |\n", substr($3, i + 1), $4, $2, $1) } }
+      END {
+        n = split(ENVIRON["WS_DIRS"], ds, "\n")
+        for (j = 1; j <= n; j++) {
+          d = ds[j]; if (index(d, pre) == 1) d = substr(d, length(pre) + 1); sub(/\/$/, "", d)
+          if (d == "" || index(d, "*")) continue
+          printf "\n### %s\n\n| File | Tiêu đề | Trạng thái | Đang chờ |\n|---|---|---|---|\n%s", d, rows[d]
+        }
+      }'
   } > "$tmp"
   # Chỉ ghi khi nội dung (bỏ dòng giờ) thay đổi, để file không đổi liên tục
   if [ ! -f "$out" ] || [ "$(grep -v '^_Do watch.sh' "$tmp")" != "$(grep -v '^_Do watch.sh' "$out")" ]; then
@@ -694,7 +829,7 @@ tick() {
     # Dọn dấu "đang chạy" của tiến trình đã chết (ví dụ cửa sổ bị đóng bằng nút X)
     [ -f "$RUN/$id.pid" ] && ! running "$id" && rm -f "$RUN/$id.pid"
     files=$(echo "$data" | awk -F'|' -v a="$id" '$1==a {print $3}')
-    [ -n "$files" ] || { rm -f "$RUN/$id.sig"; continue; }
+    [ -n "$files" ] || { rm -f "$RUN/$id.sig" "$RUN/$id.retry"; continue; }
     [ "$mode" = "auto" ] && running "$id" && continue
     if [ "$mode" = "window" ] && running "$id"; then
       # Cửa sổ đang mở: agent tự sửa file của nó là bình thường; chỉ báo khi có FILE MỚI chờ nó
@@ -706,7 +841,12 @@ tick() {
       continue
     fi
     s=$(sig_of "$files")
-    [ -f "$RUN/$id.sig" ] && [ "$s" = "$(cat "$RUN/$id.sig")" ] && continue
+    if [ -f "$RUN/$id.sig" ] && [ "$s" = "$(cat "$RUN/$id.sig")" ]; then
+      # File chờ không đổi: chỉ đánh thức lại khi lần chạy trước lỗi và đã tới giờ thử lại (wake ghi .retry)
+      [ "$mode" = auto ] && [ -f "$RUN/$id.retry" ] && [ "$(awk '{ print $1 + 0; exit }' "$RUN/$id.retry")" -le "$(date +%s)" ] || continue
+    else
+      rm -f "$RUN/$id.retry"   # file đã đổi: việc mới, đếm lại từ đầu
+    fi
     if [ "$mode" = "auto" ] || [ "$mode" = "window" ]; then
       # Đang tạm dừng: chờ chủ dự án xem rồi chạy --resume
       [ -f "$RUN/$id.paused" ] && continue

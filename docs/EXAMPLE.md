@@ -186,7 +186,7 @@ company-landing/
   tests/index.test.mjs            test tự động (node --test)
   AGENTS.md  CLAUDE.md  .claude/  bộ khởi đầu
   workflow/
-    agents.txt  watch.sh  monitor.js  notify.sh
+    agents.txt  watch.sh  monitor.js  monitor/  notify.sh
     DECISIONS.md
     journal/                      nhật ký của Master, mỗi ngày một file
     F-001-company-page/           SPEC.md (done), tasks/T-01.md, T-02.md

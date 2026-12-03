@@ -79,7 +79,7 @@ Làn đủ:
 2. trả lời những câu Master không chắc;
 3. nghiệm thu và push.
 
-Ngoài ra, khi `watch.sh` báo có việc chờ Master, bạn nói với Master một câu *"Xử lý việc đang chờ"*. Lý do: Master là phiên bạn đang chat, nên mặc định không chạy tự động. Có thể cho Master tự xử lý cả khi bạn vắng mặt (xem `SETUP.md`, bước 4).
+Ngoài ra, khi `watch.sh` báo có việc chờ Master (trên monitor và qua Telegram), bạn nói với Master một câu *"Xử lý việc đang chờ"*. Lý do: Master là phiên bạn đang chat, nên không ai khác đánh thức nó được. Coder, Tester thì chạy được khi bạn vắng mặt (chế độ `auto`, xem `SETUP.md` bước 4).
 
 ## 4. Mười bốn yêu cầu và cách đáp ứng
 
@@ -88,7 +88,7 @@ Ngoài ra, khi `watch.sh` báo có việc chờ Master, bạn nói với Master 
 | 1 | Master cùng tôi làm rõ, viết tài liệu, chia việc cho cấp 2 | Master hỏi tới khi đủ, viết `SPEC.md` (tiêu chí kiểm được, mục "Cách thử") và các file việc nhỏ |
 | 2 | Cấp 2 khảo sát, hỏi chỗ chưa rõ; Master giải quyết; không chắc thì hỏi tôi | Bước ② ③. Mỗi câu hỏi là một file `questions/D-NN.md`, chuyển qua lại bằng `to:` |
 | 3 | Rõ mới code; test lỗi thì Coder sửa; đạt thì báo Master, Master báo tôi; tôi quyết và push | Bước ④ ⑤ ⑥. Chỉ Master được push, và chỉ khi bạn bảo trong phiên chat. Coder, Tester không bao giờ push. Khi team gộp code qua MR (`DELIVERY=mr`), hook git `pre-push` chặn mọi người push thẳng lên nhánh chính, với mọi công cụ AI. Push nhánh khác thì dùng `git push` bình thường |
-| 4, 11 | Theo dõi mọi agent: trạng thái, việc đang làm | **Trang monitor local** (`sh workflow/watch.sh` mở kèm): văn phòng pixel, mỗi tính năng một dãy bàn (mục 6). Thêm `workflow/STATUS.md` dạng bảng |
+| 4, 11 | Theo dõi mọi agent: trạng thái, việc đang làm | **Trang monitor local** (`sh workflow/watch.sh` mở kèm): văn phòng pixel, mỗi tính năng một dãy bàn (mục 6, chi tiết ở `MONITOR.md`). Thêm `workflow/STATUS.md` dạng bảng |
 | 5, 12 | Thông báo qua Telegram, chỉ một chiều | `watch.sh` gọi `notify.sh` khi có việc chờ bạn (kể cả khi Master ghi "Chờ bạn" trong phiên chat) hoặc chờ một agent đánh thức tay. Tin ngắn, có tên dự án, mỗi việc chỉ báo một lần. Bot chỉ gửi, không nhận lệnh |
 | 6 | Không tự quyết theo phán đoán | Mọi câu trả lời phải kèm **nguồn**. Không có nguồn thì chuyển `to: owner` |
 | 7 | Mỗi vai có skill riêng | Luật riêng cho từng vai trong `AGENTS.md`. Với Claude Code có thêm file vai trong `.claude/agents/`; skill dùng chung có thể đặt thêm trong `.claude/skills/` |
@@ -116,39 +116,9 @@ Ngoài ra, khi `watch.sh` báo có việc chờ Master, bạn nói với Master 
 
 ## 6. Trang monitor
 
-Chạy `sh workflow/watch.sh` (tự mở kèm monitor; cần Node.js 18 trở lên), rồi mở **http://localhost:4300**. Dừng bằng `sh workflow/watch.sh --stop`, khởi động lại bằng `--restart`.
+`sh workflow/watch.sh` mở kèm trang **http://localhost:4300**: văn phòng hoạt hình, mỗi tính năng một dãy bàn, mỗi agent một nhân vật hành động theo trạng thái (đang làm, chờ việc, chờ Master trả lời, có lỗi, chờ bạn). Ngay dưới văn phòng, khối "Đang chờ bạn" nói rõ việc gì và câu cần nói với Master; khối "Cần bạn" và "Bất thường" liệt kê đủ. Trang chỉ đọc, chỉ mở trên máy bạn. Các trò vui (chó mèo, trò chơi, ăn mừng…) tắt được ở nút ⚙ CÀI ĐẶT.
 
-```
-┌─ TV · PHÒNG CHỜ ─┬ BẠN ┬─ tủ sách · cây nước · cửa (mở khi có việc chờ bạn) · bảng tính năng ─┐
-│ sofa: agent rảnh │ ░░░ │  ┌─ F-001 · Đặt hàng [đang làm] ─────────────┐ ┌─ F-002 · … ─────┐ │
-│  (uống nước,     │ ░░░ │  │ [bàn lớn] master-01  [bàn] coder-01 …     │ │ master-02  …    │ │
-│   đọc sách…)     │ ░░░ │  └───────────────────────────────────────────┘ └─────────────────┘ │
-│                  │ ░░░ │  ┌─ F-003 · Thông báo [đang làm] ────────────────────────────────┐ │
-│ bể cá · máy game │ ░░░ │  │ master-02  coder-01  coder-02 …  (dãy dài thì tự xuống hàng)  │ │
-│ bi lắc · ổ chó   │ ░░░ │  └───────────────────────────────────────────────────────────────┘ │
-└──────────────────┴─────┴─────────────────────────────────────────────────────────────────────┘
-```
-
-- **Văn phòng vẽ kiểu hoạt hình, mỗi tính năng một dãy bàn** có thảm màu riêng. Master ngồi bàn lớn đầu dãy, Coder và Tester ở các bàn kế tiếp. Nhiều tính năng thì nhiều dãy; dãy ít người thì hẹp lại, các dãy nhỏ xếp cạnh nhau trên một tầng. Trang rộng hết màn hình: màn càng rộng thì mỗi hàng càng nhiều bàn, nhân vật giữ gần đúng cỡ; cảnh cao hơn cửa sổ thì tự thu nhỏ (và xếp nhiều bàn một hàng hơn) cho vừa, tới một mức nhỏ nhất thì mới phải cuộn; thấp hơn thì sàn kéo dài xuống cho văn phòng chiếm hết chiều cao màn hình. Chú thích các ký hiệu nằm sau nút **❔ CHÚ THÍCH** trên đầu trang (bấm để mở, Esc để đóng). Màn rộng (từ khoảng 1280px) có thêm cột ngoài cùng bên trái: **phòng chờ** (agent rảnh ngồi sofa uống nước, đọc sách, xem điện thoại hay ngủ gật; TV trên tường báo số agent đang chạy, việc chờ bạn, tính năng đã xong) và **góc giải trí** (bể cá, máy game, bi lắc, máy bán nước, ổ chó); màn từ khoảng 1440px thì phòng chờ rộng hơn, 7 chỗ một hàng. Cột trái còn chỗ thì kê thêm hàng sofa (tối đa 3 hàng), rồi lần lượt góc cà phê, bàn bóng bàn và góc đọc sách. Tính năng đã xong rời khỏi văn phòng, chỉ còn tên trên bảng trắng. Master chỉ ra phòng chờ khi thật sự rảnh: không có tính năng nào đang mở, và dòng trạng thái trống, bắt đầu bằng "Rảnh"/"Xong", hoặc nhánh nó nói đã vào nhánh chính (khi đó biển tên ghi "xong · đã merge"). Master còn việc dở mà không thuộc tính năng nào (làn trực tiếp, chờ bạn push hay duyệt MR…) ngồi ở dãy bàn **Làm trực tiếp** trong văn phòng.
-- **Bàn của bạn** (biển tên "BẠN") nằm giữa phòng chờ và các phòng ban, có lối đi thảm đỏ chạy thẳng xuống (`░` trong sơ đồ). Có việc chờ bạn thì bong bóng trên đầu bạn hiện `!` kèm số việc; bấm vào bàn để tới mục "Cần bạn". Thỉnh thoảng (một hai phút một lần) bạn rời bàn đi một vòng văn phòng, dừng xem vài chỗ và nói một câu, chó có khi lẽo đẽo theo; bong bóng việc chờ bạn đi theo trên đầu. Phòng có tủ sách, góc pantry, cửa sổ có rèm, poster, cây giữa các bàn và góc nghỉ có sofa ở dưới cùng. Chó, mèo, chuột chạy khắp văn phòng theo các lối đi (sát chân tường, giữa các dãy bàn, hai bên, trước góc nghỉ): chó đi dạo, ra ngồi cạnh bàn bạn hay về ổ ngủ; chuột chui ra từ lỗ chân tường chạy một vòng, mèo rượt theo rồi ngồi canh lỗ; chó đi sát thì mèo giật mình bỏ chạy. Bấm vào chó thì nó chạy tới người gần nhất sủa vòng quanh, người đó giật mình (không có ai gần thì nó chạy vọt ra chỗ xa); bấm vào mèo thì nó nhảy lên bàn gần nhất nằm cạnh bàn phím, người ngồi đó ngừng gõ; bấm vào chuột thì nó chạy thục mạng về hang.
-- **Ăn mừng:** một việc vừa kiểm tra đạt (hay xong) thì cả dãy bàn của tính năng đó reo bằng bong bóng chữ, có pháo giấy; một tính năng vừa xong (hay đã giao) thì pháo hoa phủ toàn màn hình chừng 6 giây (bấm bất kỳ đâu để tắt) và cả văn phòng đứng dậy reo. Không có âm thanh. Lần mở trang đầu tiên không ăn mừng những gì đã xong từ trước.
-- **Nhân vật ngồi quay lưng nhìn màn hình, hành động theo trạng thái:** màn hình chạy code, tay gõ phím (đang làm), gõ ngón tay (có việc chờ, số trên bong bóng), giơ tay "?" (đang chờ Master trả lời câu hỏi), bọ đỏ trên bàn (có lỗi Tester báo), Master đứng dậy quay lại giơ tờ giấy "!" (chờ bạn), gật gù "z" (rảnh), bóng mờ "?" (ID chưa khai trong `agents.txt`). Master đeo tai nghe, Coder mặc hoodie, Tester mặc áo blouse và có kính lúp trên bàn. Dưới mỗi bàn có biển tên kèm trạng thái ngắn; rê chuột vào ai thì hiện đầy đủ.
-- **Nhân vật nói việc thật:** cứ 8–15 giây, một người đang ngồi bàn hiện bong bóng việc mình đang làm (mã và tên việc, như "T-03: Giới hạn số lần thử", hay dòng trạng thái của Master); người ở phòng chờ thỉnh thoảng nói chuyện phiếm.
-- **Đã chờ bạn bao lâu:** Master đứng dậy giơ giấy có thêm huy hiệu ⏱ (xanh dưới 30 phút, vàng dưới 2 giờ, đỏ lâu hơn); mục "Cần bạn" ghi rõ "Đã chờ bạn 2 giờ 15 phút (từ 09:30)". Tính từ lần sửa cuối của file đang chờ bạn.
-- **Tên trộm:** lâu lâu (5–10 phút một lần) có tên trộm đeo mặt nạ thò đầu nhìn qua cửa sổ; có lúc lẻn qua cửa vào lấy bánh donut trên một bàn rồi chuồn. Chó đang thức mà thấy thì đuổi theo sủa, trộm bỏ chạy. Bấm vào trộm để đuổi nó đi; biển dưới đồng hồ đếm số lần bạn đuổi được trong ngày. Chỉ là trò vui, không liên quan gì tới dự án.
-- **Bấm vào đồ vật:** bể cá (rắc thức ăn, cá bơi lên đớp), máy cà phê (máy pha, một người rảnh đi tới lấy cốc), máy bán nước (rơi một lon), poster SHIP IT (tên lửa phóng vụt), cửa sổ (đổi thời tiết: mưa, tuyết, quang; trình duyệt nhớ lựa chọn), đèn tường (bật, tắt), chậu cây (lắc lư, có khi nở hoa). Đồ vật bấm được sáng lên khi rê chuột.
-- **Đồ vật có ích:** TV phòng chờ có 3 kênh, bấm để đổi: số liệu, **tin mới** (việc đổi trạng thái, Master đổi dòng trạng thái, ai bắt đầu chạy hay xong lượt, kể từ lúc mở trang) và đồng hồ. Bấm đồng hồ treo tường để xem `watch.sh` quét lần cuối lúc nào; bấm một dòng trên bảng trắng để mở danh sách file của tính năng đó.
-- **Con vật:** bấm bát ăn thì chó chạy về ăn; bấm liền 3 lần vào chó thì nó lăn một vòng; bấm liền 3 lần vào mèo thì nó kêu grừ grừ, tim bay lên; lúc rảnh mèo vờn cuộn len; bấm hang chuột để đặt phô mai, chuột thò ra lấy rồi chạy, mèo đứng rình.
-- **Phòng chờ:** lâu lâu hai người rảnh rủ nhau ra chơi bi lắc hay bóng bàn (đứng hai đầu bàn, có bảng tỉ số, ai thắng thì reo); bấm vào bàn để gọi người ra chơi. Bấm vào người đang ngủ gật thì họ giật mình tỉnh.
-- **Mùa lễ** (tự đổi theo ngày): tháng 12 có cây thông, dây đèn nháy, tuyết ngoài cửa sổ, từ ngày 20 ai cũng đội mũ Noel; dịp Tết (10 ngày trước tới 7 ngày sau mùng 1) có cây đào, cây mai, đèn lồng, băng rôn. Xem thử bằng `?mua=noel` hay `?mua=tet` cuối địa chỉ trang.
-- **Chuyển cảnh:** agent rảnh ngồi ở phòng chờ (màn hẹp thì đứng uống nước ở cây nước), được gọi vào việc thì đi bộ về bàn (và ngược lại). Tính năng vừa xong thì bắn pháo giấy ở bảng trắng. Cửa mở nghĩa là có việc chờ bạn; đồng hồ treo tường đứng và đèn tắt nghĩa là `watch.sh` không chạy. Trời ngoài cửa sổ theo giờ thật của máy: ban ngày nắng xanh, 17–19 giờ (và 6–7 giờ sáng) chiều tà màu cam, từ 19 giờ là đêm có trăng sao và đèn tường sáng; xem thử giờ khác bằng cách thêm `?gio=21` vào địa chỉ trang. Hệ điều hành bật "giảm chuyển động" thì không có hoạt hình.
-- **Xem thử** không cần dự án: `node workflow/monitor.js --demo --port 4321` (dữ liệu giả trong thư mục tạm, 9 giây đổi một cảnh).
-- **Dòng to ở đầu trang:** màu đỏ "ĐANG CHỜ BẠN" kèm việc cần làm và câu cần nói với Master; không chờ bạn thì màu xanh, ghi agent nào đang chạy (kể cả subagent Master đang gọi), từng Master đang mở và đang làm gì (kể cả lúc mới làm rõ yêu cầu, chưa có file nào), và đang đến lượt ai. `watch.sh` không chạy hay chết ngang thì có cảnh báo ở đây và huy hiệu WATCH ở đầu trang.
-- **Mục "Cần bạn"** (tô vàng khi có việc): ghi rõ bạn cần làm gì (duyệt, trả lời, nghiệm thu), câu cần nói với Master, và hiện sẵn mục "Cách thử" của tính năng chờ nghiệm thu. Có thêm khung **"Bất thường"** khi `watch.sh` phát hiện việc không ai cầm, `status` và `to` lệch nhau, câu trả lời thiếu `Nguồn:`, file chờ quá lâu, hay agent bị tạm dừng vì đánh thức quá nhiều lần.
-- **Bấm vào một agent:** xem file đang chờ nó và log gần nhất. Bấm vào một Master: thêm dòng trạng thái của Master (đã chờ bạn bao lâu), các tính năng nó phụ trách (tiến độ từng việc, câu hỏi và lỗi còn mở, subagent đang chạy) và việc đang chờ bạn kèm câu cần nói.
-- **Chỉ đọc**, tự làm mới 3 giây một lần, chỉ mở trên máy bạn. Trang đọc đúng các file mà `watch.sh` đọc, và không cần cài thư viện nào.
-
-**Sau này:** chat với Master và bấm duyệt ngay trên trang (ý tưởng ban đầu trong `archive/ag/specs/phase-3.md`, bản phác trong `archive/ag/internal/mockups/`).
+Chi tiết từng phần, cách xem thử không cần dự án (`--demo`) và các trò vui: [MONITOR.md](MONITOR.md).
 
 ## 7. Chia tài khoản: 2 tài khoản Claude và 1 tài khoản Antigravity
 
