@@ -521,7 +521,8 @@ lint() {
     else
       ch=$(cd "$wt/workflow" && for d in F-*/; do [ -d "$d" ] && printf '%s ' "workflow/${d%/}"; done)
     fi
-    [ -n "$ch" ] && echo "\`$wt\`: có file trao đổi ghi trong worktree ($(echo $ch)). File trong workflow/ chỉ sửa ở thư mục gốc $ROOT: chép phần sửa về đó, rồi xoá hay trả lại bản trong worktree"
+    # Chỉ tên thư mục worktree, không đường dẫn đầy đủ: dòng này có thể đi qua Telegram (đường dẫn có tên người dùng)
+    [ -n "$ch" ] && echo "\`worktree ${wt##*/}\`: có file trao đổi ghi trong worktree ($(echo $ch)). File trong workflow/ chỉ sửa ở thư mục gốc dự án: chép phần sửa về đó, rồi xoá hay trả lại bản trong worktree"
   done
 }
 
@@ -621,7 +622,7 @@ EOF
   elif command -v x-terminal-emulator >/dev/null 2>&1; then
     x-terminal-emulator -e sh "$launcher" >/dev/null 2>&1 &
   else
-    notify "❌" "Không mở được cửa sổ cho $id" "Máy không có Windows Terminal, mintty, Terminal (macOS) hay x-terminal-emulator. Chạy tay: sh $launcher"
+    notify "❌" "Không mở được cửa sổ cho $id" "Máy không có Windows Terminal, mintty, Terminal (macOS) hay x-terminal-emulator. Chạy tay ở thư mục gốc dự án: sh ${launcher#$ROOT/}"
     return
   fi
   say "Mở cửa sổ cho $id ($role)."

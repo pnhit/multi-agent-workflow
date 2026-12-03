@@ -13,6 +13,8 @@ Cách để một developer dùng **nhiều AI agent** cùng làm phần mềm:
 | **[SETUP.md](SETUP.md)** | Đưa workflow vào dự án mới hoặc dự án đã có, từng bước, có lời nhắn dán sẵn |
 | **[EXAMPLE.md](EXAMPLE.md)** | Ví dụ thật từ đầu đến cuối: làm trang giới thiệu công ty qua 2 tính năng, chủ dự án đã nói gì, các agent đã làm gì, lỗi gặp phải |
 
+Muốn biết từng phần của trang monitor: [MONITOR.md](MONITOR.md).
+
 Thứ để chép vào dự án của bạn: **toàn bộ thư mục [starter-kit/](starter-kit/)**.
 
 ## Tình trạng
@@ -30,7 +32,7 @@ Thứ để chép vào dự án của bạn: **toàn bộ thư mục [starter-ki
 
 | | Dành cho |
 |---|---|
-| `README.md`, `HOW-IT-WORKS.md`, `SETUP.md`, `EXAMPLE.md`, `starter-kit/` | **Người dùng** |
+| `README.md`, `HOW-IT-WORKS.md`, `SETUP.md`, `EXAMPLE.md`, `MONITOR.md`, `starter-kit/` | **Người dùng** |
 | `plugin/` | Plugin cho Claude Code, Gemini CLI, Antigravity: cài, cập nhật bộ khởi đầu. Xem [plugin/README.md](plugin/README.md) |
 | `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` | Luật cho AI **sửa repo này**. Người dùng không cần đọc |
 | `archive/ag/` | Thiết kế cũ của lệnh `ag`, đã dừng, chỉ để tham khảo. Xem [archive/ag/README.md](archive/ag/README.md) |

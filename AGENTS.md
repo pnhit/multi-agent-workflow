@@ -11,7 +11,7 @@ Người giao việc là **chủ repo**, trong phiên chat. Chỗ nào chưa rõ
 | `starter-kit/` | **Nguồn duy nhất** của mọi file chép vào dự án: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.claude/` (quyền, hook, subagent), `workflow/` (vai, `watch.sh`, `monitor.js`, `notify.sh`, hook git) |
 | `plugin/` | `scripts/kit.mjs` (cài, cập nhật, kiểm bản ở dự án), `commands/` (lệnh `/workflow:*`), `build.mjs`, `release.mjs`, `VERSION`, `test/` |
 | `plugin/dist/` | **Sinh ra** bởi `node plugin/build.mjs`, không sửa tay. Phải commit, vì marketplace của Claude Code đọc plugin thẳng từ repo |
-| `README.md`, `HOW-IT-WORKS.md`, `SETUP.md`, `EXAMPLE.md` | Tài liệu cho người dùng. `HOW-IT-WORKS.md` là bản thiết kế hiện hành. `build.mjs` chép ba file sau vào `plugin/dist/*/docs/` |
+| `README.md`, `HOW-IT-WORKS.md`, `SETUP.md`, `EXAMPLE.md`, `MONITOR.md` | Tài liệu cho người dùng. `HOW-IT-WORKS.md` là bản thiết kế hiện hành; `MONITOR.md` tả từng phần của trang monitor (sửa trang thì sửa luôn file này). `build.mjs` chép bốn file sau vào `plugin/dist/*/docs/` |
 | `archive/ag/` | Thiết kế cũ của lệnh `ag`, đã dừng. Chỉ để tham khảo, **không làm theo** |
 
 ## 2. Sửa xong phải làm
@@ -27,7 +27,7 @@ Người giao việc là **chủ repo**, trong phiên chat. Chỗ nào chưa rõ
 - **Script shell chạy được trên Git Bash (Windows), macOS, Linux.** Không dùng tuỳ chọn chỉ GNU có (`ls --time-style`, `sed -i` không đuôi, `grep -P`…). Tạo tiến trình trên Windows chậm: trong vòng lặp, gom việc vào một lệnh `awk` thay vì gọi nhiều lệnh nhỏ.
 - **Xuống dòng:** `*.sh` và hook git luôn LF (`.gitattributes`). File khác giữ nguyên kiểu xuống dòng đang có của file đó. Sửa bằng script thì đọc, đổi CRLF thành LF, sửa, rồi trả lại đúng kiểu cũ.
 - **Tài liệu và luật viết tiếng Việt,** câu ngắn, nói rõ ai làm gì. Luật cho agent phải nêu lý do ngắn gọn, để agent hiểu mà áp dụng cho trường hợp lạ.
-- `monitor.js` là một file duy nhất, không phụ thuộc gì, tự tải lại trang khi file đổi.
+- Monitor gồm hai file, không phụ thuộc gì: `monitor.js` (máy chủ, đọc trạng thái, `/api/state`) và `monitor-page.html` (trang: HTML, CSS, JS vẽ văn phòng). `monitor.js` đọc lại trang khi file trang đổi; tab đang mở tự tải lại khi một trong hai file đổi.
 - Luật cho agent là thứ mọi phiên đều nạp: thêm chữ là thêm token cho mọi lượt. Viết gọn; phần ít dùng thì để file riêng, chỉ đọc khi tới bước đó (như `master-setup.md`, `master-delivery.md`).
 
 ## 4. Đưa bản mới sang dự án thật

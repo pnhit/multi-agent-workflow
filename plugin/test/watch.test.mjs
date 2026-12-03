@@ -507,7 +507,9 @@ test('watch.sh --lint: báo file trao đổi ghi nhầm trong worktree (WORKFLOW
       fs.writeFileSync(path.join(wt, 'workflow', 'F-001-a', 'tasks', 'T-01.md'), task('T-01', 'in_test', 'tester-01', 'coder-01', 'tester-01'));
       const { code, out } = lint(p.root);
       assert.equal(code, 1, out);
-      assert.match(out, /có file trao đổi ghi trong worktree \(workflow\/F-001-a/, `${wig}: ${out}`);
+      // chỉ tên worktree, không đường dẫn đầy đủ (dòng này có thể đi qua Telegram)
+      assert.match(out, /`worktree wt`: có file trao đổi ghi trong worktree \(workflow\/F-001-a/, `${wig}: ${out}`);
+      assert.ok(!out.includes(path.basename(p.top)), `${wig}: lộ đường dẫn: ${out}`);
     } finally { p.clean(); }
   }
 });

@@ -20,7 +20,7 @@ const PLUGIN = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.dirname(PLUGIN);
 const NAME = 'workflow';
 const DESCRIPTION = 'Workflow multi-agent: Master, Coder, Tester phối hợp qua file trong workflow/. Cài, cập nhật bộ khởi đầu, chặn lệnh git nguy hiểm, lệnh /workflow:*.';
-const DOCS = ['SETUP.md', 'HOW-IT-WORKS.md', 'EXAMPLE.md'];
+const DOCS = ['SETUP.md', 'HOW-IT-WORKS.md', 'EXAMPLE.md', 'MONITOR.md'];
 
 function copyDir(src, dst) {
   fs.mkdirSync(dst, { recursive: true });

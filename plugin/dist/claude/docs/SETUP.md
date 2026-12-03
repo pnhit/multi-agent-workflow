@@ -43,7 +43,7 @@ workflow/
   project.conf             nhánh chính, cách giao tính năng (gộp ở máy hay MR), workflow có lên git không
   roles/                   việc riêng của từng vai: master.md, coder.md, tester.md
   watch.sh                 theo dõi file, đánh thức agent, sinh STATUS.md
-  monitor.js               trang theo dõi local
+  monitor.js               trang theo dõi local (máy chủ); monitor-page.html: phần trang của nó
   notify.sh                gửi Telegram
   sub.sh                   Master gọi khi gọi subagent: ghi agent đang chạy (.run/<ID>.sub) và lịch sử (.run/<ID>.hist)
   hooks/                   hook git chặn push thẳng lên nhánh chính (pre-push) và script cài (install.sh);
@@ -137,6 +137,8 @@ F-037 · Navbar BE SG-30544
 - 🔔 có việc cho agent `manual` hay `window`; ⏸ agent bị tạm dừng vì có thể đang lặp; ❌ agent lỗi, chạy quá giờ.
 
 Mỗi việc chỉ báo **một lần**: tin chỉ gồm những gì mới so với lượt quét trước, không gửi lại cả danh sách. Muốn xem toàn bộ thì mở monitor hay `workflow/STATUS.md`.
+
+**Tin rời khỏi máy bạn.** Tin đi qua máy chủ Telegram và nằm lại trong lịch sử chat, gồm: tên thư mục dự án, mã và tên tính năng, tiêu đề câu hỏi và việc, dòng "Chờ bạn: …" của Master, tên nhánh, ID agent. Tin không chứa nội dung `SPEC.md`, code, diff hay log. Dự án không được đưa những thông tin đó ra ngoài thì đừng bật Telegram (hoặc hỏi người phụ trách trước); không có `workflow/.env` thì `watch.sh` không gửi gì.
 
 ## 3. Cài công cụ AI chạy bằng lệnh (tuỳ chọn)
 
@@ -291,29 +293,14 @@ sh workflow/watch.sh
   - file trao đổi bị ghi trong một worktree thay vì ở thư mục gốc (không ai thấy, nên không ai được đánh thức);
   - lệnh trong `agents.txt` có dấu nháy chưa đóng.
 
-**Trang monitor** (mở kèm `watch.sh`; muốn chạy riêng thì `node workflow/monitor.js`). Gặp cổng 4300 đang bị monitor cũ của dự án chiếm, nó tự dừng bản cũ rồi chạy bản mới.
-- **Dòng to ở đầu trang:** đỏ "ĐANG CHỜ BẠN" kèm việc cần làm; xanh khi không chờ bạn, ghi agent nào đang chạy (kể cả subagent Master đang gọi) và đang đến lượt ai.
-- **Từng Master đang mở** và đang làm gì, kể cả lúc mới làm rõ yêu cầu, chưa có file nào: Master ghi một dòng vào `workflow/.run/<ID>.now`. Dòng bắt đầu bằng "Chờ bạn:" thì hiện đỏ. Không đổi quá 2 giờ thì ghi "phiên có thể đã đóng".
-- **Tình trạng `watch.sh`:** huy hiệu WATCH ✓ / WATCH TẮT / WATCH ĐÃ CHẾT, và cảnh báo trong dòng to khi nó không chạy mà còn việc dở.
-- Khu **"Cần bạn"** ngay bên dưới.
-- **Văn phòng kiểu hoạt hình:**
-  - mỗi tính năng là **một dãy bàn** có thảm màu riêng;
-  - Master ngồi bàn lớn đầu dãy, Coder và Tester ở các bàn kế tiếp, ngồi quay lưng nhìn màn hình; dãy dài thì tự xuống hàng, dãy ít người thì hẹp lại và xếp cạnh dãy khác; Master còn việc dở mà không thuộc tính năng nào (làn trực tiếp, chờ MR…) ngồi ở dãy "Làm trực tiếp", chỉ Master thật sự rảnh mới ra phòng chờ;
-  - trang rộng hết màn hình: màn càng rộng thì mỗi hàng càng nhiều bàn; màn rộng (từ khoảng 1280px) có thêm phòng chờ và góc giải trí ngoài cùng bên trái; văn phòng chiếm hết chiều cao màn hình (cao hơn thì tự thu nhỏ cho vừa); chú thích các ký hiệu ở nút ❔ CHÚ THÍCH trên đầu trang;
-  - nhìn hành động là biết trạng thái: gõ phím là đang làm, gõ ngón tay là có việc chờ, giơ tay "?" là đang chờ Master trả lời, bọ đỏ trên bàn là có lỗi Tester báo, Master đứng dậy quay lại giơ tờ giấy "!" là chờ bạn, gật gù "z" là rảnh. Dưới mỗi bàn có biển tên kèm trạng thái;
-  - agent rảnh ngồi sofa ở phòng chờ (màn hẹp thì đứng uống nước ở cây nước); được gọi vào việc thì đi bộ về bàn;
-  - cửa mở nghĩa là có việc chờ bạn; đồng hồ đứng và đèn tắt nghĩa là `watch.sh` không chạy; tính năng vừa xong thì có pháo giấy; chó, mèo, chuột chạy khắp văn phòng: chuột chui ra từ lỗ chân tường, mèo rượt theo, chó đi dạo rồi về ổ ngủ ở góc nghỉ. Bấm chó thì nó đuổi người gần nhất, bấm mèo thì nó nhảy lên bàn nằm cạnh bàn phím, bấm chuột thì nó chạy về hang;
-  - một việc kiểm tra đạt thì cả dãy bàn reo, có pháo giấy; một tính năng xong thì pháo hoa toàn màn hình (bấm để tắt) và cả văn phòng reo;
-  - thỉnh thoảng một người hiện bong bóng việc mình đang làm (như "T-03: Giới hạn số lần thử");
-  - Master chờ bạn có huy hiệu ⏱ đã chờ bao lâu (xanh, vàng, đỏ); mục "Cần bạn" cũng ghi đã chờ bao lâu;
-  - trời ngoài cửa sổ theo giờ thật (ngày, chiều tà, đêm; xem thử bằng `?gio=21` cuối địa chỉ trang);
-  - lâu lâu có tên trộm thò đầu qua cửa sổ, có lúc lẻn vào lấy bánh; chó thấy thì đuổi, bấm vào trộm cũng đuổi được (chỉ là trò vui, có biển đếm số lần đuổi trong ngày);
-  - nhiều đồ vật bấm được: bể cá, máy cà phê, máy bán nước, poster SHIP IT, cửa sổ (đổi thời tiết), đèn tường, chậu cây, TV phòng chờ (kênh tin mới), đồng hồ, bảng trắng, bát ăn của chó, hang chuột, bàn bi lắc và bóng bàn (rủ người rảnh ra chơi); xem đủ ở nút ❔ CHÚ THÍCH;
-  - trang trí theo mùa: Noel trong tháng 12, Tết quanh mùng 1 (xem thử bằng `?mua=noel`, `?mua=tet`);
-  - bàn "BẠN" (giữa phòng chờ và các phòng ban, có thảm đỏ chạy xuống) là của bạn: có việc chờ bạn thì hiện `!`, bấm vào để tới mục "Cần bạn". Thỉnh thoảng bạn rời bàn đi một vòng văn phòng (chó có khi đi theo) rồi về.
-- **Xem thử giao diện** mà không cần dự án: `node workflow/monitor.js --demo --port 4321`. Dữ liệu giả nằm trong thư mục tạm, cứ 9 giây đổi một cảnh (đi bộ, pháo giấy, tắt đèn).
-- **Bấm vào một agent** để xem file đang chờ nó và log gần nhất. Bấm vào một **Master** thì thấy thêm Master đó đang làm gì (đã chờ bạn bao lâu), các tính năng nó phụ trách với tiến độ từng việc, câu hỏi và lỗi còn mở, ai đang chạy, và việc nào đang chờ bạn kèm câu cần nói.
-- Trang tự làm mới 3 giây một lần, **chỉ đọc**, và chỉ mở trên máy bạn: máy khác trong mạng không vào được.
+**Trang monitor** (mở kèm `watch.sh`; muốn chạy riêng thì `node workflow/monitor.js`), ở **http://localhost:4300**. Gặp cổng 4300 đang bị monitor cũ của dự án chiếm, nó tự dừng bản cũ rồi chạy bản mới.
+- **Dòng to ở đầu trang** nói rõ đang chờ bạn việc gì và câu cần nói với Master; khu **"Cần bạn"** và **"Bất thường"** ngay bên dưới.
+- **Từng Master đang mở** và đang làm gì: Master ghi một dòng vào `workflow/.run/<ID>.now`.
+- **Văn phòng hoạt hình:** mỗi tính năng một dãy bàn, nhìn hành động của nhân vật là biết trạng thái. Chú thích ở nút ❔ CHÚ THÍCH trên đầu trang.
+- **Xem thử giao diện** mà không cần dự án: `node workflow/monitor.js --demo --port 4321`.
+- Trang tự làm mới 3 giây một lần, **chỉ đọc**, và chỉ mở trên máy bạn.
+
+Từng phần của trang và các trò vui: [MONITOR.md](MONITOR.md).
 
 Không muốn chạy trang web thì mở `workflow/STATUS.md`. Trong VS Code, bản xem trước Markdown (`Ctrl+Shift+V`) tự cập nhật khi file đổi.
 

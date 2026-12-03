@@ -12,7 +12,7 @@ workflow/
   project.conf                # nhánh chính, cách giao tính năng, workflow có lên git không (chủ dự án điền)
   roles/                      # việc của từng vai: master.md (+ master-setup.md, master-delivery.md), coder.md, tester.md
   watch.sh                    # script theo dõi và đánh thức
-  monitor.js                  # trang theo dõi local (chủ dự án chạy)
+  monitor.js, monitor-page.html  # trang theo dõi local (chủ dự án chạy)
   notify.sh                   # gửi Telegram (tuỳ chọn)
   sub.sh                      # bạn gọi khi gọi subagent: ghi .run/<ID>.sub, .run/<ID>.hist
   STATUS.md                   # bảng trạng thái, watch.sh tự sinh, đừng sửa tay
